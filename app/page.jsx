@@ -667,6 +667,7 @@ export default function App() {
   const canSeeCosts = isGodUser || (effectiveUser?.canSeeVendorCosts !== false && !isFreelanceSales);
   const canEditCat = isGodUser || (!isFreelanceSales && !!effectiveUser?.canEditCatalog);
   const canEditPresets = isGodUser || (!isFreelanceSales && !!effectiveUser?.canEditPresets);
+  const canOverrideCost = canSeeCosts && (isGodUser || !!effectiveUser?.canOverrideCosts);
   const canAdjustMargin = isGodUser || (!isFreelanceSales && !!effectiveUser?.canAdjustMargin);
   const canSeeAllQuotes = isGodUser || (!isFreelanceSales && !!effectiveUser?.canSeeAllDashboardQuotes);
   const canAccessDashboard = isGodUser || effectiveUser?.canAccessDashboard !== false;
@@ -1054,6 +1055,17 @@ export default function App() {
       prev.map((d, i) =>
         i === activeDayIndex ? { ...d, custom: (d.custom || []).filter((c) => c.id !== customId) } : d
       )
+    );
+  };
+
+  // Sets a manual price (replaces the calculated cost) for one line of a specific day.
+  const setDayItemOverride = (dayId, itemId, catId, itemName, value) => {
+    setDays((prev) =>
+      prev.map((d) => {
+        if (d.id !== dayId) return d;
+        const currentCfg = d.itemConfig[itemId] || defaultConfigFor(catId, itemName);
+        return { ...d, itemConfig: { ...d.itemConfig, [itemId]: { ...currentCfg, override: value } } };
+      })
     );
   };
 
@@ -3020,6 +3032,27 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
                                     {caption}
                                   </div>
                                 )}
+                                {canOverrideCost && cat.id !== "custom" && (
+                                  <div style={{ marginTop: 4, display: "flex", alignItems: "center", gap: 4 }}>
+                                    <span style={{ fontSize: 10.5, color: COLORS.coral, fontWeight: 700 }}>Edit price:</span>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      placeholder={String(Math.round(computeItemCost(item, { ...cfg, override: "" }, totalPax, weightedPax)))}
+                                      value={cfg.override || ""}
+                                      onChange={(e) => setDayItemOverride(day.id, item.id, cat.id, item.name, e.target.value)}
+                                      style={{ width: 100, padding: "2px 4px", fontSize: 11, borderRadius: 4, border: `1px solid ${THEME.border}`, background: "#FFF", color: COLORS.ink }}
+                                    />
+                                    {cfg.override ? (
+                                      <button
+                                        onClick={() => setDayItemOverride(day.id, item.id, cat.id, item.name, "")}
+                                        style={{ fontSize: 10.5, background: "none", border: "none", color: COLORS.coral, cursor: "pointer", fontWeight: 700, padding: 0 }}
+                                      >
+                                        Reset
+                                      </button>
+                                    ) : null}
+                                  </div>
+                                )}
                               </div>
 
                               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -3161,19 +3194,6 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
                               <div>
                                 <div style={{ fontSize: 13, color: THEME.textMain, fontWeight: 600 }}>{item.name}</div>
                                 {canSeeCosts && <div style={{ fontSize: 11.5, color: THEME.textMuted, fontWeight: 600 }}>{ruleCaption(item, cfg, totalPax)}</div>}
-                                
-                                {effectiveUser?.canOverrideCosts && selected && (
-                                  <div style={{ marginTop: 4, display: "flex", alignItems: "center", gap: 4 }}>
-                                    <span style={{ fontSize: 10.5, color: COLORS.coral, fontWeight: 700 }}>Custom Cost Override:</span>
-                                    <input
-                                      type="number"
-                                      placeholder={item.price}
-                                      value={cfg.override || ""}
-                                      onChange={(e) => updateActiveDayConfig(item.id, cat.id, item.name, { override: e.target.value })}
-                                      style={{ width: 80, padding: "2px 4px", fontSize: 11, borderRadius: 4, border: `1px solid ${THEME.border}`, background: "#FFF", color: COLORS.ink }}
-                                    />
-                                  </div>
-                                )}
                               </div>
                               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                                 {cfg.mode === "flat" ? (
