@@ -7,7 +7,7 @@ language sql stable security definer set search_path = public as $$
   select exists (
     select 1 from public.profiles
     where id = auth.uid() and status = 'Approved'
-      and role in ('GOD', 'Operations & Finance', 'Admin Manager')
+      and role in ('GOD', 'Operations & Finance', 'Admin Manager', 'Accounting')
   );
 $$;
 

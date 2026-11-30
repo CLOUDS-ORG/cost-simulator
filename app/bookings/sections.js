@@ -18,9 +18,13 @@ const FINANCE_ROLES = ["Operations & Finance", "Admin Manager"];
 // Guide accounts only ever open their own bookings and their own guide schedule (the database enforces it too).
 export const GUIDE_ROLE = "Tour Guide / Field Lead";
 const GUIDE_PERMS = ["bookings", "guides"];
+// Accounting role: view + edit bookings (not add), quotes, vendor lists, full guide schedule (view), contract rates + accounting, cost simulator.
+export const ACCOUNTING_ROLE = "Accounting";
+export const ACCOUNTING_PERMS = ["bookings", "booking_edit", "quotes", "lists", "guides", "accounting", "simulator"];
 
 function roleDefault(p, key) {
   if (p.role === GUIDE_ROLE) return GUIDE_PERMS.includes(key);
+  if (p.role === ACCOUNTING_ROLE) return ACCOUNTING_PERMS.includes(key);
   const staff = p.role === "Booking Staff";
   switch (key) {
     case "guides_edit":
