@@ -36,6 +36,7 @@ export default function AccountingPage() {
   const [areaRows, setAreaRows] = useState([]);
   const [financeRows, setFinanceRows] = useState([]);
   const [quotes, setQuotes] = useState([]);
+  const [overrideRows, setOverrideRows] = useState([]); // manual cost lines (booking_cost_overrides)
   const [rates, setRates] = useState([]);
   const [error, setError] = useState("");
   const [month, setMonth] = useState(baliDate(0).slice(0, 7));
@@ -75,6 +76,9 @@ export default function AccountingPage() {
     const cr = await supabase.from("contract_rates").select("*");
     if (!cr.error) setRates(cr.data || []); // no table yet (booking-rates.sql not run): no CR prices or checks
 
+    const ov = await supabase.from("booking_cost_overrides").select("*");
+    if (!ov.error) setOverrideRows(ov.data || []); // no table yet (booking-cost-overrides.sql not run): no manual costs
+
     const areas = await supabase.from("booking_hotel_areas").select("*");
     if (areas.error) setError((e) => e || `Could not load hotel areas: ${areas.error.message}. Has supabase/booking-accounting.sql been run?`);
     else setAreaRows(areas.data || []);
@@ -109,6 +113,24 @@ export default function AccountingPage() {
     if (!fresh.error) setFinanceRows(fresh.data || []);
   };
 
+  const overrideMap = useMemo(() => {
+    const m = {};
+    for (const r of overrideRows) (m[r.booking_id] ||= {})[r.category] = Number(r.amount);
+    return m;
+  }, [overrideRows]);
+
+  // Manual cost for a cost line (private snorkeling): empty text = back to the catalog price.
+  const saveOverride = async (b, category, text) => {
+    const clean = String(text).replace(/[^\d.]/g, "");
+    const res = clean === ""
+      ? await supabase.from("booking_cost_overrides").delete().eq("booking_id", b.id).eq("category", category)
+      : await supabase.from("booking_cost_overrides").upsert({ booking_id: b.id, category, amount: Number(clean), updated_at: new Date().toISOString() });
+    if (res.error) setError(`Could not save the manual price: ${res.error.message}. Has supabase/booking-cost-overrides.sql been run?`);
+    else setError("");
+    const fresh = await supabase.from("booking_cost_overrides").select("*");
+    if (!fresh.error) setOverrideRows(fresh.data || []);
+  };
+
   const areaMap = useMemo(() => Object.fromEntries(areaRows.map((r) => [r.hotel_key, r.area])), [areaRows]);
   const areas = useMemo(() => (catalog ? transferAreas(catalog) : []), [catalog]);
 
@@ -126,7 +148,7 @@ export default function AccountingPage() {
       .filter((b) => showCancelled || b.status !== "Cancelled")
       .filter((b) => !s || [b.guest_names.join(" "), b.agent, b.package, b.hotel].join(" ").toLowerCase().includes(s))
       .map((b) => {
-        const cost = costBooking(b, catalog, areaMap);
+        const cost = costBooking(b, catalog, areaMap, overrideMap[b.id] || {});
         const sale = salePriceFor(b, fin);
         // Compare a price entered by hand (or taken from a quote) with the agent's contract rate.
         const crc = sale.source === "entered" || sale.source === "quote" ? contractCheck(b, sale.price, rates) : null;
@@ -134,7 +156,7 @@ export default function AccountingPage() {
         const row = { b, cost, sale, crc, profit };
         return { ...row, guide: guideFor(row) };
       });
-  }, [bookings, catalog, areaMap, fin, rates, month, search, showCancelled]);
+  }, [bookings, catalog, areaMap, overrideMap, fin, rates, month, search, showCancelled]);
 
   const summary = useMemo(() => {
     const active = rows.filter((r) => r.b.status !== "Cancelled");
@@ -489,7 +511,27 @@ export default function AccountingPage() {
                                     <span className={`rounded px-2 py-0.5 text-xs font-semibold ${STATUS_BADGE[l.status]}`}>{l.status === "guess" ? "guess" : "no rate"}</span>
                                   )}
                                 </td>
-                                <td className="whitespace-nowrap py-1 text-right font-semibold">{idr(l.cost)}</td>
+                                <td className="whitespace-nowrap py-1 text-right font-semibold">
+                                  {l.category === "Snorkeling" && (
+                                    <div className="mb-1 flex items-center justify-end gap-1 text-xs font-normal">
+                                      <span className="text-slate-500">{l.overridden ? "Manual price" : "Edit price"}</span>
+                                      <input
+                                        key={`${b.id}-${l.overridden ? l.cost : "auto"}`}
+                                        inputMode="numeric"
+                                        className={`${inputCls} w-28 py-0.5 text-right text-sm ${l.overridden ? "border-sky-400 bg-sky-50" : ""}`}
+                                        placeholder={l.overridden ? "" : String(Math.round(l.cost)) || "Rp"}
+                                        defaultValue={l.overridden ? Math.round(l.cost) : ""}
+                                        title="Type the price after the vendor discount (whole snorkeling cost for this booking)"
+                                        onBlur={(e) => {
+                                          const v = e.target.value.trim();
+                                          if (v !== (l.overridden ? String(Math.round(l.cost)) : "")) saveOverride(b, "Snorkeling", v);
+                                        }}
+                                      />
+                                      {l.overridden && <button onClick={() => saveOverride(b, "Snorkeling", "")} className="text-sky-700 underline">Reset</button>}
+                                    </div>
+                                  )}
+                                  {idr(l.cost)}
+                                </td>
                               </tr>
                             ))}
                             {cost.lines.length === 0 && <tr><td className="py-1 text-slate-500">Nothing to cost on this booking yet (no package, boat, lunch or inclusions).</td></tr>}
