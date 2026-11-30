@@ -133,9 +133,10 @@ const cleanVendor = (s) => (s || "").replace(/\s*\(.*?\)\s*/g, " ").replace(/\s+
  * @param b       booking row from the database
  * @param catalog the cost simulator catalog (array of { id, title, items: [{ name, price, ... }] })
  * @param areaMap { [hotelKey]: area } confirmed hotel areas
+ * @param overrides { [category]: amount } manual cost typed by accounting for a line (only "Snorkeling" is used for now)
  * @returns { lines, total, perPax, issues }  issues = number of lines marked missing or guess
  */
-export function costBooking(b, catalog, areaMap = {}) {
+export function costBooking(b, catalog, areaMap = {}, overrides = {}) {
   const pax = Math.max(0, Number(b.pax) || 0);
   const lines = [];
   const add = (category, label, found, opts = {}) => {
@@ -195,6 +196,17 @@ export function costBooking(b, catalog, areaMap = {}) {
         guess: !vendor || !m,
       });
     }
+  }
+
+  // Manual snorkeling price (vendor discount / special price) replaces the catalog cost, even when the catalog has no item.
+  const snorkelOverride = overrides?.Snorkeling;
+  if (wantsSnorkel && snorkelOverride !== undefined && snorkelOverride !== null) {
+    const i = lines.findIndex((l) => l.category === "Snorkeling");
+    const autoCost = i >= 0 ? lines[i].cost : 0;
+    const base = i >= 0 ? lines[i] : { category: "Snorkeling", label: "Private snorkeling", item: null };
+    const line = { ...base, cost: Number(snorkelOverride), caption: `Manual price${autoCost ? ` (catalog: ${idr(autoCost)})` : ""}`, status: "ok", overridden: true, autoCost };
+    if (i >= 0) lines[i] = line;
+    else lines.push(line);
   }
 
   // 4. Lunch
