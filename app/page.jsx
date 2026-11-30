@@ -4051,6 +4051,15 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
                   <label style={{ fontSize: 11.5, fontWeight: 600, color: THEME.textMain, display: "flex", alignItems: "center", gap: 6 }}>
                     <input
                       type="checkbox"
+                      checked={newUserForm.canOverrideCosts}
+                      onChange={(e) => setNewUserForm({ ...newUserForm, canOverrideCosts: e.target.checked })}
+                    />
+                    Can Edit Item Prices (Override Cost)
+                  </label>
+
+                  <label style={{ fontSize: 11.5, fontWeight: 600, color: THEME.textMain, display: "flex", alignItems: "center", gap: 6 }}>
+                    <input
+                      type="checkbox"
                       checked={newUserForm.canSeeAllDashboardQuotes}
                       onChange={(e) => setNewUserForm({ ...newUserForm, canSeeAllDashboardQuotes: e.target.checked })}
                     />
@@ -4238,6 +4247,15 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
                     onChange={(e) => setEditDraft({ ...editDraft, canAdjustMargin: e.target.checked })}
                   />
                   Can Adjust Profit Margin Slider
+                </label>
+
+                <label style={{ fontSize: 12, fontWeight: 600, color: THEME.textMain, display: "flex", alignItems: "center", gap: 6 }}>
+                  <input
+                    type="checkbox"
+                    checked={!!editDraft.canOverrideCosts}
+                    onChange={(e) => setEditDraft({ ...editDraft, canOverrideCosts: e.target.checked })}
+                  />
+                  Can Edit Item Prices (Override Cost)
                 </label>
 
                 <label style={{ fontSize: 12, fontWeight: 600, color: THEME.textMain, display: "flex", alignItems: "center", gap: 6 }}>
