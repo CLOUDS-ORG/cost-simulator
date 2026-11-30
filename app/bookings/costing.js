@@ -111,6 +111,21 @@ const LUNCH_KEYS = [
   ["aura", "the aura"], ["d'mm", "d'mm"],
 ];
 
+// Lunch menus offered in the booking form for a restaurant: the real catalog items when the account can read the catalog,
+// otherwise the names from the default catalog (Booking Staff cannot read prices, so only names are shown).
+const FALLBACK_LUNCH_MENUS = [
+  "Arjuna Lunch 100", "Arjuna Lunch 75", "D'MM Lunch 50", "Funtasea 50", "Maruti Lunch 100", "Maruti Lunch 75", "Maruti Lunch Buffet",
+  "TA Resto 50", "TA Resto Buffet", "The Aura Resto 50", "The Aura Resto 100", "Angel Bilabong 125", "Sorent 50", "Sorent 100",
+  "Khamara 150", "Amok 125", "Amok 150", "Amerta 300",
+];
+export function lunchMenusFor(restaurant, catalog) {
+  const rest = cleanVendor(restaurant).toLowerCase();
+  const key = LUNCH_KEYS.find(([k]) => rest.includes(k));
+  if (!key) return [];
+  const live = itemsOf(catalog, "resto", (n) => n.includes(key[1])).map((i) => i.name);
+  return live.length ? live : FALLBACK_LUNCH_MENUS.filter((n) => n.toLowerCase().includes(key[1]));
+}
+
 const cleanVendor = (s) => (s || "").replace(/\s*\(.*?\)\s*/g, " ").replace(/\s+/g, " ").trim();
 
 /**
@@ -189,12 +204,19 @@ export function costBooking(b, catalog, areaMap = {}) {
     const candidates = key ? itemsOf(catalog, "resto", (n) => n.includes(key[1])) : [];
     const menu = /menu\s*(\d+)\s*k/i.exec(special);
     const target = menu ? Number(menu[1]) * 1000 : null;
+    // A menu picked in the booking form wins; then "menu 100k" in the special request; then the first menu (a guess).
+    const picked = (b.lunch_menu || "").trim().toLowerCase();
+    const byMenu = picked ? itemsOf(catalog, "resto", (n) => n === picked)[0] || null : null;
     const byPrice = target ? candidates.find((i) => Number(i.price) === target) : null;
-    const chosen = byPrice || candidates[0] || null;
-    add("Lunch", `Lunch at ${rest}`, hit("resto", chosen), {
-      note: `No lunch rate for ${rest} in the catalog`,
-      guess: chosen && !byPrice && candidates.length > 1,
-    });
+    const chosen = byMenu || byPrice || candidates[0] || null;
+    if (picked && !byMenu) {
+      add("Lunch", `Lunch at ${rest}`, null, { note: `Lunch menu “${b.lunch_menu}” is not in the catalog` });
+    } else {
+      add("Lunch", `Lunch at ${rest}`, hit("resto", chosen), {
+        note: `No lunch rate for ${rest} in the catalog`,
+        guess: chosen && !byMenu && !byPrice && candidates.length > 1,
+      });
+    }
   }
 
   // 5. Guide (our guide only; "Guide Agent" means the agent brings its own)

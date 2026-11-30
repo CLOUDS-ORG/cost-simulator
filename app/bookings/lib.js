@@ -111,6 +111,7 @@ export function emptyBooking(date = baliDate(1)) {
     guide: "",
     driver: "",
     restaurant: "",
+    lunch_menu: "",
     special_request: "",
     inclusions: [],
     status: "Confirmed",
