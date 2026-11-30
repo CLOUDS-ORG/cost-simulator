@@ -8,7 +8,8 @@ import AppMenu from "../AppMenu";
 import { costBooking, guessArea, hotelSegments, idr, transferAreas } from "../costing";
 import { canOpen } from "../sections";
 import { financeMaps, salePriceFor, contractCheck } from "../finance";
-import { amountInWords, downloadXlsx, invoiceTotal, numberSuffix, printPdf, rowsFromBookings } from "../invoice";
+import { amountInWords, invoiceTotal, numberSuffix, rowsFromBookings } from "../invoice";
+import { createInvoiceSheet, googleConfigured } from "../googleSheet";
 
 // Accounting view: every booking with its cost, worked out from the cost simulator catalog.
 // Open to the roles in ACCOUNTING_ROLES only.
@@ -199,21 +200,18 @@ export default function AccountingPage() {
     if (v.rows.some((r) => !(Number(r.total) > 0))) return "Every row needs a price. Enter the sale price in the table first.";
     return "";
   };
-  const runInvoice = async (kind) => {
+  const runInvoice = async () => {
     const problem = invoiceReady(invoice);
     if (problem) return patchInvoice({ msg: problem });
-    patchInvoice({ busy: true, msg: "" });
+    if (!googleConfigured) return patchInvoice({ msg: "Google sign-in is not set up yet (NEXT_PUBLIC_GOOGLE_CLIENT_ID is missing)." });
+    patchInvoice({ busy: true, msg: "", url: "" });
     try {
-      if (kind === "pdf") {
-        if (!printPdf(invoice)) patchInvoice({ msg: "The browser blocked the new window. Allow pop-ups for this site and try again." });
-      } else {
-        await downloadXlsx(invoice);
-        if (kind === "sheet") patchInvoice({ msg: "Downloaded. Open Google Drive > New > File upload, then open the file with Google Sheets." });
-      }
+      const url = await createInvoiceSheet(invoice);
+      patchInvoice({ busy: false, url });
+      window.open(url, "_blank");
     } catch (e) {
-      patchInvoice({ msg: `Could not create the invoice: ${e.message}` });
+      patchInvoice({ busy: false, msg: `Could not create the Google Sheet: ${e.message}` });
     }
-    patchInvoice({ busy: false });
   };
   const pickedIds = Object.keys(picked).filter((id) => picked[id]);
 
@@ -516,9 +514,10 @@ export default function AccountingPage() {
             <p className="text-right text-xs text-slate-500">{amountInWords(invoiceTotal(invoice.rows))}</p>
             {invoice.msg && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900">{invoice.msg}</p>}
             <div className="mt-3 flex flex-wrap justify-end gap-2">
-              <button disabled={invoice.busy} onClick={() => runInvoice("xlsx")} className="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Download XLSX</button>
-              <button disabled={invoice.busy} onClick={() => runInvoice("pdf")} className="rounded-lg bg-slate-800 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">PDF</button>
-              <button disabled={invoice.busy} onClick={() => runInvoice("sheet")} className="rounded-lg border border-teal-700 px-3 py-2 text-sm font-semibold text-teal-800 disabled:opacity-50">Google Sheet</button>
+              {invoice.url && <a href={invoice.url} target="_blank" rel="noreferrer" className="px-3 py-2 text-sm font-semibold text-teal-800 underline">Open the Google Sheet</a>}
+              <button disabled={invoice.busy} onClick={runInvoice} className="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                {invoice.busy ? "Creating…" : "Create Google Sheet"}
+              </button>
             </div>
           </div>
         </div>
