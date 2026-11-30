@@ -149,6 +149,9 @@ export function costBooking(b, catalog, areaMap = {}, overrides = {}) {
   };
   const hit = (catId, item) => (item ? { catId, item } : null);
 
+  // Parts the booking does not include (see PARTS in lib.js) have no cost line. The old no_fastboat flag counts as "boat".
+  const off = new Set([...(b.not_included || []), ...(b.no_fastboat ? ["boat"] : [])]);
+
   const pkg = (b.package || "").toLowerCase();
   const incl = (b.inclusions || []).join(" | ").toLowerCase();
   const special = b.special_request || "";
@@ -158,11 +161,10 @@ export function costBooking(b, catalog, areaMap = {}, overrides = {}) {
   if (/combination/.test(pkg)) carName = "combination west-east car";
   else if (/west tour|exotic/.test(pkg)) carName = "west car transport";
   else if (/east tour/.test(pkg)) carName = "east car transport";
-  if (carName) add("Car Nusa Penida", b.package.length > 40 ? "Island car (from package)" : `Island car (${b.package})`, hit("car", findItem(catalog, "car", (n) => n === carName)));
+  if (carName && !off.has("car")) add("Car Nusa Penida", b.package.length > 40 ? "Island car (from package)" : `Island car (${b.package})`, hit("car", findItem(catalog, "car", (n) => n === carName)));
 
   // 2. Fast boat
-  // "No fast boat" bookings (no boat ticket, e.g. the guests are already on the island) carry no boat cost at all.
-  const boatText = b.no_fastboat ? "" : [...(b.boat_vendor || []), b.boat_sanur, b.boat_panida].filter(Boolean).join(" ").toLowerCase();
+  const boatText = off.has("boat") ? "" : [...(b.boat_vendor || []), b.boat_sanur, b.boat_panida].filter(Boolean).join(" ").toLowerCase();
   if (boatText.trim()) {
     const vendor = BOAT_VENDORS.find(([k]) => boatText.includes(k));
     const isReturn = Boolean(b.boat_sanur && b.boat_panida) || /\d[.:]\d{2}\s*-\s*\d{1,2}[.:]\d{2}/.test(boatText);
@@ -182,7 +184,7 @@ export function costBooking(b, catalog, areaMap = {}, overrides = {}) {
   }
 
   // 3. Snorkeling
-  const wantsSnorkel = /snorkel/.test(pkg) || /private snorkeling/.test(incl) || Boolean(b.snorkeling_vendor);
+  const wantsSnorkel = !off.has("snorkeling") && (/snorkel/.test(pkg) || /private snorkeling/.test(incl) || Boolean(b.snorkeling_vendor));
   if (wantsSnorkel) {
     if (/sharing/.test(pkg) || /sharing snorkeling/.test(incl)) {
       add("Snorkeling", "Sharing snorkeling", hit("dive", findItem(catalog, "dive", (n) => n === "sharing snorkeling")));
@@ -212,7 +214,7 @@ export function costBooking(b, catalog, areaMap = {}, overrides = {}) {
 
   // 4. Lunch
   const rest = cleanVendor(b.restaurant);
-  if (rest) {
+  if (rest && !off.has("lunch")) {
     const key = LUNCH_KEYS.find(([k]) => rest.toLowerCase().includes(k));
     const candidates = key ? itemsOf(catalog, "resto", (n) => n.includes(key[1])) : [];
     const menu = /menu\s*(\d+)\s*k/i.exec(special);
@@ -233,7 +235,7 @@ export function costBooking(b, catalog, areaMap = {}, overrides = {}) {
   }
 
   // 5. Guide (our guide only; "Guide Agent" means the agent brings its own)
-  if (/private guide|guide from abs/.test(incl)) {
+  if (!off.has("guide") && /private guide|guide from abs/.test(incl)) {
     const g = (b.guide || "").trim();
     if (!/^guide agent$/i.test(g)) {
       const count = g ? g.split(",").filter((x) => x.trim()).length : 1;
@@ -254,12 +256,12 @@ export function costBooking(b, catalog, areaMap = {}, overrides = {}) {
     [/w[e]?llcome drink|welcome drink/, "Welcome drink", (n) => n.startsWith("welcome drink arjuna 5"), true],
   ];
   for (const [re, label, test, guess] of extras) {
-    if (re.test(incl)) add("Extras", label, hit("inclusion", findItem(catalog, "inclusion", test)), { guess, note: `No "${label}" in the catalog` });
+    if (!off.has("extras") && re.test(incl)) add("Extras", label, hit("inclusion", findItem(catalog, "inclusion", test)), { guess, note: `No "${label}" in the catalog` });
   }
 
   // 7. Bali hotel transfer (by hotel area). Skipped when the agent brings its own transport.
   const ownTransport = /own transport/i.test(b.driver || "");
-  const transferIncluded = /hotel return transfer|driver bali|english speaking driver/.test(incl) || Boolean(b.hotel && b.pickup_time);
+  const transferIncluded = !off.has("transfer") && /hotel return transfer|driver bali|english speaking driver/.test(incl) || Boolean(b.hotel && b.pickup_time);
   if (transferIncluded && !ownTransport && !b.hotel) {
     add("Bali transfer", "Hotel transfer (hotel not entered yet)", null, { note: "Hotel not entered yet, so the transfer cannot be priced" });
   } else if (transferIncluded && !ownTransport) {

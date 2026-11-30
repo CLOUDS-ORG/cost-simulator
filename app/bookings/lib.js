@@ -101,7 +101,7 @@ export function emptyBooking(date = baliDate(1)) {
     agent: "",
     pic_agent: "",
     boat_vendor: [],
-    no_fastboat: false,
+    not_included: [],
     car_unit: "",
     snorkeling_vendor: "",
     package: "",
@@ -118,6 +118,39 @@ export function emptyBooking(date = baliDate(1)) {
     status: "Confirmed",
   };
 }
+
+// Parts of a tour a booking may NOT include (a package may have no snorkeling, no lunch, no fast boat, ...).
+// bookings.not_included lists the keys; a part listed there has no cost line. `standard` are the checkbox names of the
+// Inclusion list and `lines` matches the free-text inclusion lines that belong to the part; `clears` are the booking fields
+// that only make sense when the part is included.
+export const PARTS = [
+  { key: "car", label: "Car in Nusa Penida", standard: [], lines: /^$/, clears: { car_unit: "" } },
+  { key: "boat", label: "Fast boat", standard: ["Fast Boat"], lines: /boat transfer|fast boat|fast ferry/i, clears: { boat_vendor: [], boat_sanur: "", boat_panida: "" } },
+  { key: "snorkeling", label: "Snorkeling", standard: ["Sharing Snorkeling", "Private Snorkeling"], lines: /snorkel/i, clears: { snorkeling_vendor: "" } },
+  { key: "lunch", label: "Lunch", standard: ["Lunch"], lines: /lunch/i, clears: { restaurant: "", lunch_menu: "" } },
+  { key: "guide", label: "Guide", standard: ["Private Guide"], lines: /guide/i, clears: { guide: "" } },
+  { key: "transfer", label: "Hotel transfer in Bali", standard: ["Driver Bali", "English Speaking Driver"], lines: /hotel return transfer|transfer in bali|driver bali/i, clears: { driver: "" } },
+  { key: "extras", label: "Extras (entry fee, retribution, snack, coconut)", standard: ["Retribution Island", "Snack Box + Mineral Water", "Whole Coconut", "Glass Coconut", "Wellcome Drink", "Towel"], lines: /retribution|snack|coconut|welcome drink|entry/i, clears: {} },
+];
+
+// Take the lines of the given (not included) parts out of an inclusion list.
+export function dropInclusions(inclusions, notIncluded) {
+  const parts = PARTS.filter((p) => (notIncluded || []).includes(p.key));
+  return (inclusions || []).filter((line) => !parts.some((p) => p.standard.includes(line) || p.lines.test(line)));
+}
+
+// Booking fields to blank when parts are not included.
+export function clearedFields(notIncluded) {
+  return Object.assign({}, ...PARTS.filter((p) => (notIncluded || []).includes(p.key)).map((p) => p.clears));
+}
+
+// Quick packages used when the booking_quick_packages table is not there yet (same as the SQL starting data).
+export const QUICK_PACKAGES_DEFAULT = [
+  { id: "d-west", label: "West Nusa Penida Tour", tour_package: "West Tour", wording: "", inclusions: ["Fast Boat", "Lunch", "Retribution Island", "Snack Box + Mineral Water"], not_included: ["snorkeling", "guide", "transfer"] },
+  { id: "d-east", label: "East Nusa Penida Tour", tour_package: "East Tour", wording: "", inclusions: ["Fast Boat", "Lunch", "Retribution Island", "Snack Box + Mineral Water", "Diamond & Atuh Entry"], not_included: ["snorkeling", "guide", "transfer"] },
+  { id: "d-combo", label: "West + East Combination", tour_package: "Combination", wording: "", inclusions: ["Fast Boat", "Lunch", "Retribution Island", "Snack Box + Mineral Water", "Diamond & Atuh Entry"], not_included: ["snorkeling", "guide", "transfer"] },
+  { id: "d-exotic", label: "Exotic 4 Places", tour_package: "Exotic 4 Places", wording: PACKAGE_TEMPLATES.Exotic.package, inclusions: PACKAGE_TEMPLATES.Exotic.inclusions, not_included: [] },
+];
 
 // Inclusion lines may contain {restaurant}; fill it with the booking's restaurant name.
 export function fillInclusions(lines, restaurant) {

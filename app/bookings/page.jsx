@@ -4,6 +4,10 @@ import Link from "next/link";
 import { supabase, supabaseConfigured } from "../lib/supabase";
 import {
   FORM_OPTIONS,
+  PARTS,
+  QUICK_PACKAGES_DEFAULT,
+  clearedFields,
+  dropInclusions,
   PACKAGE_TEMPLATES,
   TEMPLATE_FOR_PACKAGE,
   baliDate,
@@ -52,6 +56,7 @@ export default function BookingsPage() {
   const [error, setError] = useState("");
   const [optionRows, setOptionRows] = useState([]);
   const [optionsError, setOptionsError] = useState("");
+  const [quickRows, setQuickRows] = useState(null); // null = table not available: the built-in packages are used
 
   // What this account may do (see Accounts & permissions); the database enforces the same rules.
   const canViewB = canOpen(auth.profile, "bookings");
@@ -66,6 +71,11 @@ export default function BookingsPage() {
     const r = await supabase.from("booking_options").select("*").order("category").order("sort_order").order("value");
     if (r.error) setOptionsError(r.error.message);
     else { setOptionsError(""); setOptionRows(r.data || []); }
+  }, []);
+
+  const loadQuick = useCallback(async () => {
+    const r = await supabase.from("booking_quick_packages").select("*").order("sort_order").order("label");
+    setQuickRows(r.error ? null : r.data || []);
   }, []);
 
   const load = useCallback(async (profile) => {
@@ -117,8 +127,11 @@ export default function BookingsPage() {
       if (want === "lists" && canOpen(p, "lists")) setTab("lists");
       load(p);
       loadOptions();
+      loadQuick();
     })();
-  }, [load, loadOptions]);
+  }, [load, loadOptions, loadQuick]);
+
+  const quickPackages = quickRows === null ? QUICK_PACKAGES_DEFAULT : quickRows;
 
   const bookedQuoteIds = useMemo(() => new Set(bookings.filter((b) => b.quote_id).map((b) => b.quote_id)), [bookings]);
 
@@ -413,7 +426,10 @@ export default function BookingsPage() {
         )}
 
         {tab === "lists" && canManageLists && (
-          <ListsManager rows={optionRows} error={optionsError} onChanged={loadOptions} />
+          <>
+            <ListsManager rows={optionRows} error={optionsError} onChanged={loadOptions} />
+            <QuickPackagesManager rows={quickRows} tourPackages={optionRows.filter((r) => r.category === "tourPackages").map((r) => r.value)} onChanged={loadQuick} />
+          </>
         )}
 
         {tab === "quotes" && canQuotes && (
@@ -466,7 +482,7 @@ export default function BookingsPage() {
         )}
       </div>
 
-      {editing && <BookingForm initial={editing} suggestions={suggestions} options={options} catalog={catalog} canPrice={canOpen(auth.profile, "accounting")} onSave={save} onClose={() => setEditing(null)} />}
+      {editing && <BookingForm initial={editing} suggestions={suggestions} options={options} catalog={catalog} quick={quickPackages} canPrice={canOpen(auth.profile, "accounting")} onSave={save} onClose={() => setEditing(null)} />}
     </Shell>
   );
 }
@@ -567,12 +583,24 @@ function Choice({ label, value, onChange, options, required, placeholder }) {
   );
 }
 
-function BookingForm({ initial, suggestions, options, catalog, canPrice, onSave, onClose }) {
+function NotIncluded({ label }) {
+  return (
+    <div>
+      <label className={labelCls}>{label}</label>
+      <p className="rounded-lg border border-dashed border-slate-300 px-3 py-2 text-sm text-slate-500">Not included in this booking</p>
+    </div>
+  );
+}
+
+function BookingForm({ initial, suggestions, options, catalog, quick, canPrice, onSave, onClose }) {
   const [b, setB] = useState({
     ...initial,
     guest_names: initial.guest_names?.length ? initial.guest_names : [""],
     boat_vendor: initial.boat_vendor || [],
     inclusions: initial.inclusions || [],
+    // The old "No fast boat" flag is the "boat" entry now.
+    not_included: [...new Set([...(initial.not_included || []), ...(initial.no_fastboat ? ["boat"] : [])])],
+    no_fastboat: false,
   });
   const standardIncl = options.inclusions;
   const [customIncl, setCustomIncl] = useState((initial.inclusions || []).filter((x) => !standardIncl.includes(x)).join("\n"));
@@ -627,12 +655,25 @@ function BookingForm({ initial, suggestions, options, catalog, canPrice, onSave,
     set(patch);
   };
 
-  // "No fast boat": the booking has no boat ticket, so no boat cost and no boat times or Fast Boat inclusion line.
-  const toggleNoBoat = (on) => {
-    if (!on) return set({ no_fastboat: false });
-    const checked = standardIncl.filter((x) => b.inclusions.includes(x) && x !== "Fast Boat");
-    setInclusions(checked, customIncl);
-    set({ no_fastboat: true, boat_vendor: [], boat_sanur: "", boat_panida: "" });
+  // Parts the booking does not include (snorkeling, lunch, fast boat, ...): no cost line, no field, no inclusion line.
+  const off = (key) => b.not_included.includes(key);
+  const togglePart = (key, include) => {
+    const next = include ? b.not_included.filter((k) => k !== key) : [...new Set([...b.not_included, key])];
+    const patch = { not_included: next };
+    if (!include) {
+      const lines = dropInclusions(b.inclusions, [key]);
+      setCustomIncl(lines.filter((x) => !standardIncl.includes(x)).join("\n"));
+      Object.assign(patch, { inclusions: lines }, clearedFields([key]));
+    }
+    set(patch);
+  };
+
+  // Quick package: fills the tour package, the inclusion lines and which parts are not included.
+  const applyQuick = (q) => {
+    const notInc = q.not_included || [];
+    const lines = dropInclusions(fillInclusions(q.inclusions || [], b.restaurant), notInc);
+    setCustomIncl(lines.filter((x) => !standardIncl.includes(x)).join("\n"));
+    set({ package: q.wording || q.tour_package || b.package, inclusions: lines, not_included: notInc, ...clearedFields(notInc) });
   };
 
   const submit = async (e) => {
@@ -706,6 +747,19 @@ function BookingForm({ initial, suggestions, options, catalog, canPrice, onSave,
             <input type="number" min="1" required className={inputCls} value={b.pax} onChange={(e) => set({ pax: e.target.value })} />
           </div>
 
+          {quick.length > 0 && (
+            <div className="sm:col-span-2 rounded-xl border border-teal-200 bg-teal-50 p-3">
+              <p className="mb-2 text-xs font-bold uppercase tracking-wide text-teal-800">Quick package (fills the package, the inclusions and what is not included)</p>
+              <div className="flex flex-wrap gap-2">
+                {quick.map((q) => (
+                  <button key={q.id} type="button" onClick={() => applyQuick(q)} className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm font-semibold text-white">
+                    + {q.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="sm:col-span-2">
             <label className={labelCls}>Tour package *</label>
             <select required className={inputCls} value={packageSelect} onChange={(e) => pickPackage(e.target.value)}>
@@ -717,44 +771,67 @@ function BookingForm({ initial, suggestions, options, catalog, canPrice, onSave,
             <textarea rows={2} className={inputCls} value={b.package} onChange={(e) => set({ package: e.target.value })} />
           </div>
 
+          <div className="sm:col-span-2 rounded-xl border border-slate-200 p-3">
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">Included in this booking (untick what this booking does not have)</p>
+            <div className="grid gap-1 sm:grid-cols-2">
+              {PARTS.map((p) => (
+                <label key={p.key} className={checkbox}>
+                  <input type="checkbox" className="mt-1" checked={!off(p.key)} onChange={(e) => togglePart(p.key, e.target.checked)} />
+                  <span>{p.label}</span>
+                </label>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-slate-500">An unticked part has no cost in Accounting and its fields below are hidden.</p>
+          </div>
+
           <div className="sm:col-span-2">
             <label className={labelCls}>Special request</label>
             <textarea rows={2} className={inputCls} placeholder="Pick up at 06.00AM from Grand Hyatt Hotel" value={b.special_request} onChange={(e) => set({ special_request: e.target.value })} />
           </div>
 
-          <div className="sm:col-span-2">
-            <label className={labelCls}>Boat vendor (fast boat)</label>
-            <label className={`${checkbox} mb-2 rounded-lg border border-amber-300 bg-amber-50 p-2 font-semibold`}>
-              <input type="checkbox" className="mt-1" checked={Boolean(b.no_fastboat)} onChange={(e) => toggleNoBoat(e.target.checked)} />
-              <span>No fast boat <span className="font-normal text-slate-600">(this booking has no boat ticket: no boat cost, no boat times)</span></span>
-            </label>
-            <div className={`grid gap-1 sm:grid-cols-2 ${b.no_fastboat ? "pointer-events-none opacity-40" : ""}`}>
-              {options.boatVendors.map((o) => (
-                <label key={o} className={checkbox}>
-                  <input type="checkbox" className="mt-1" disabled={Boolean(b.no_fastboat)} checked={b.boat_vendor.includes(o)} onChange={() => toggleBoat(o)} />
-                  <span>{o}</span>
-                </label>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label className={labelCls}>Boat departure Sanur</label>
-            <input disabled={Boolean(b.no_fastboat)} className={`${inputCls} disabled:opacity-40`} placeholder="07.30 hrs Sanjaya Fast Boat" value={b.boat_sanur} onChange={(e) => set({ boat_sanur: e.target.value })} />
-          </div>
-          <div>
-            <label className={labelCls}>Boat departure Panida</label>
-            <input disabled={Boolean(b.no_fastboat)} className={`${inputCls} disabled:opacity-40`} placeholder="16.30 hrs Sanjaya Fast Boat" value={b.boat_panida} onChange={(e) => set({ boat_panida: e.target.value })} />
-          </div>
+          {off("boat") ? (
+            <NotIncluded label="Fast boat" />
+          ) : (
+            <>
+              <div className="sm:col-span-2">
+                <label className={labelCls}>Boat vendor (fast boat)</label>
+                <div className="grid gap-1 sm:grid-cols-2">
+                  {options.boatVendors.map((o) => (
+                    <label key={o} className={checkbox}>
+                      <input type="checkbox" className="mt-1" checked={b.boat_vendor.includes(o)} onChange={() => toggleBoat(o)} />
+                      <span>{o}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className={labelCls}>Boat departure Sanur</label>
+                <input className={inputCls} placeholder="07.30 hrs Sanjaya Fast Boat" value={b.boat_sanur} onChange={(e) => set({ boat_sanur: e.target.value })} />
+              </div>
+              <div>
+                <label className={labelCls}>Boat departure Panida</label>
+                <input className={inputCls} placeholder="16.30 hrs Sanjaya Fast Boat" value={b.boat_panida} onChange={(e) => set({ boat_panida: e.target.value })} />
+              </div>
+            </>
+          )}
 
-          <div>
-            <label className={labelCls}>Transport vendor / Driver Bali</label>
-            <input list="dl-driver" className={inputCls} value={b.driver} onChange={(e) => set({ driver: e.target.value })} />
-            {dl("dl-driver", [...new Set([...options.transportVendors, ...suggestions.driver])])}
-          </div>
-          <div>
-            <label className={labelCls}>Car unit</label>
-            <input className={inputCls} value={b.car_unit} onChange={(e) => set({ car_unit: e.target.value })} />
-          </div>
+          {off("transfer") ? (
+            <NotIncluded label="Hotel transfer in Bali" />
+          ) : (
+            <div>
+              <label className={labelCls}>Transport vendor / Driver Bali</label>
+              <input list="dl-driver" className={inputCls} value={b.driver} onChange={(e) => set({ driver: e.target.value })} />
+              {dl("dl-driver", [...new Set([...options.transportVendors, ...suggestions.driver])])}
+            </div>
+          )}
+          {off("car") ? (
+            <NotIncluded label="Car in Nusa Penida" />
+          ) : (
+            <div>
+              <label className={labelCls}>Car unit</label>
+              <input className={inputCls} value={b.car_unit} onChange={(e) => set({ car_unit: e.target.value })} />
+            </div>
+          )}
 
           <div className="sm:col-span-2">
             <label className={labelCls}>Inclusion</label>
@@ -778,12 +855,20 @@ function BookingForm({ initial, suggestions, options, catalog, canPrice, onSave,
             />
           </div>
 
-          <Choice label="Snorkeling vendor" value={b.snorkeling_vendor} onChange={(v) => set({ snorkeling_vendor: v })} options={options.snorkelingVendors} />
+          {off("snorkeling") ? (
+            <NotIncluded label="Snorkeling" />
+          ) : (
+            <Choice label="Snorkeling vendor" value={b.snorkeling_vendor} onChange={(v) => set({ snorkeling_vendor: v })} options={options.snorkelingVendors} />
+          )}
           <div>
             <label className={labelCls}>Hotel Bali</label>
             <input className={inputCls} value={b.hotel} onChange={(e) => set({ hotel: e.target.value })} />
           </div>
 
+          {off("lunch") ? (
+            <NotIncluded label="Lunch" />
+          ) : (
+            <>
           <Choice
             label="Lunch vendor"
             value={b.restaurant}
@@ -799,6 +884,8 @@ function BookingForm({ initial, suggestions, options, catalog, canPrice, onSave,
                 {lunchMenusFor(b.restaurant, catalog).map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
             </div>
+          )}
+            </>
           )}
 
           {canPrice && (
@@ -822,11 +909,15 @@ function BookingForm({ initial, suggestions, options, catalog, canPrice, onSave,
             <label className={labelCls}>Pick-up time</label>
             <input className={inputCls} placeholder="06.00" value={b.pickup_time} onChange={(e) => set({ pickup_time: e.target.value })} />
           </div>
-          <div>
-            <label className={labelCls}>Guide</label>
-            <input list="dl-guide" className={inputCls} value={b.guide} onChange={(e) => set({ guide: e.target.value })} />
-            {dl("dl-guide", suggestions.guide)}
-          </div>
+          {off("guide") ? (
+            <NotIncluded label="Guide" />
+          ) : (
+            <div>
+              <label className={labelCls}>Guide</label>
+              <input list="dl-guide" className={inputCls} value={b.guide} onChange={(e) => set({ guide: e.target.value })} />
+              {dl("dl-guide", suggestions.guide)}
+            </div>
+          )}
         </div>
 
         <div className="mt-6 flex justify-end gap-2">
@@ -928,6 +1019,125 @@ function ListsManager({ rows, error, onChanged }) {
         ))}
         {items.length === 0 && <li className="text-sm text-slate-500">Nothing here yet.</li>}
       </ul>
+    </div>
+  );
+}
+
+// Quick packages: one click in the booking form fills the tour package, the inclusion lines and the parts not included.
+function QuickPackagesManager({ rows, tourPackages, onChanged }) {
+  const [editing, setEditing] = useState(null); // a package row, or { id: null, ... } for a new one
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  if (rows === null) {
+    return (
+      <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+        Quick packages cannot be saved yet: run supabase/booking-quick-packages.sql once in the Supabase SQL editor. Until then the booking form uses the four built-in packages.
+      </div>
+    );
+  }
+
+  const blank = { id: null, label: "", tour_package: "", wording: "", inclusions: [], not_included: [], sort_order: rows.reduce((m, r) => Math.max(m, r.sort_order || 0), 0) + 1 };
+  const choices = tourPackages.length ? tourPackages : FORM_OPTIONS.tourPackages;
+
+  const save = async (e) => {
+    e.preventDefault();
+    const q = editing;
+    if (!q.label.trim()) return setMsg("Give the package a name.");
+    setBusy(true);
+    const row = {
+      label: q.label.trim(), tour_package: q.tour_package, wording: q.wording.trim(),
+      inclusions: q.inclusions.map((x) => x.trim()).filter(Boolean), not_included: q.not_included, sort_order: q.sort_order,
+      updated_at: new Date().toISOString(),
+    };
+    const res = q.id ? await supabase.from("booking_quick_packages").update(row).eq("id", q.id) : await supabase.from("booking_quick_packages").insert(row);
+    setBusy(false);
+    if (res.error) return setMsg(`Could not save: ${res.error.message}`);
+    setMsg("");
+    setEditing(null);
+    onChanged();
+  };
+
+  const remove = async (q) => {
+    if (!window.confirm(`Delete the quick package "${q.label}"? Bookings already saved are not changed.`)) return;
+    const res = await supabase.from("booking_quick_packages").delete().eq("id", q.id);
+    if (res.error) setMsg(`Could not delete: ${res.error.message}`);
+    onChanged();
+  };
+
+  return (
+    <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+      <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-slate-500">Quick packages</h2>
+      <p className="mb-3 text-sm text-slate-600">
+        Buttons at the top of the booking form, like the Quick Package Shortcuts in the Cost simulator. One click fills the tour package and its inclusion lines,
+        and unticks the parts this package does not have (for example no snorkeling or no lunch), so they carry no cost.
+      </p>
+      {msg && <div className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{msg}</div>}
+
+      {!editing && (
+        <>
+          <ul className="mb-3 divide-y divide-slate-100 text-sm text-slate-800">
+            {rows.map((q) => (
+              <li key={q.id} className="flex flex-wrap items-center gap-3 py-2">
+                <span className="min-w-0 flex-1">
+                  <span className="font-semibold">{q.label}</span>
+                  <span className="block text-xs text-slate-500">
+                    {q.tour_package || "no tour package"} · not included: {q.not_included.length ? q.not_included.map((k) => PARTS.find((p) => p.key === k)?.label || k).join(", ") : "nothing (everything included)"}
+                  </span>
+                </span>
+                <button type="button" onClick={() => { setMsg(""); setEditing({ ...q }); }} className="text-xs font-semibold text-teal-700 hover:underline">Edit</button>
+                <button type="button" onClick={() => remove(q)} className="text-xs font-semibold text-red-700 hover:underline">Delete</button>
+              </li>
+            ))}
+            {rows.length === 0 && <li className="py-2 text-slate-500">No quick package yet.</li>}
+          </ul>
+          <button type="button" onClick={() => { setMsg(""); setEditing(blank); }} className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white">+ New quick package</button>
+        </>
+      )}
+
+      {editing && (
+        <form onSubmit={save} className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className={labelCls}>Name on the button *</label>
+            <input className={inputCls} value={editing.label} onChange={(e) => setEditing({ ...editing, label: e.target.value })} placeholder="West Tour without lunch" />
+          </div>
+          <div>
+            <label className={labelCls}>Tour package</label>
+            <select className={inputCls} value={editing.tour_package} onChange={(e) => setEditing({ ...editing, tour_package: e.target.value })}>
+              <option value="">Select…</option>
+              {[...new Set([...choices, editing.tour_package].filter(Boolean))].map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </div>
+          <div className="sm:col-span-2">
+            <label className={labelCls}>Wording printed on the passenger list (optional)</label>
+            <textarea rows={2} className={inputCls} value={editing.wording} onChange={(e) => setEditing({ ...editing, wording: e.target.value })} placeholder="Empty = the tour package name is printed" />
+          </div>
+          <div className="sm:col-span-2">
+            <label className={labelCls}>Inclusion lines (one per line, {"{restaurant}"} becomes the lunch vendor)</label>
+            <textarea rows={5} className={inputCls} value={editing.inclusions.join("\n")} onChange={(e) => setEditing({ ...editing, inclusions: e.target.value.split("\n") })} />
+          </div>
+          <div className="sm:col-span-2">
+            <p className="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">Included (untick what this package does not have)</p>
+            <div className="grid gap-1 sm:grid-cols-2">
+              {PARTS.map((p) => (
+                <label key={p.key} className="flex items-start gap-2 text-sm text-slate-800">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={!editing.not_included.includes(p.key)}
+                    onChange={(e) => setEditing({ ...editing, not_included: e.target.checked ? editing.not_included.filter((k) => k !== p.key) : [...editing.not_included, p.key] })}
+                  />
+                  <span>{p.label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+          <div className="flex gap-2 sm:col-span-2">
+            <button disabled={busy} className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{busy ? "Saving…" : "Save package"}</button>
+            <button type="button" onClick={() => { setEditing(null); setMsg(""); }} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }
