@@ -30,7 +30,8 @@ const BLOCKED = {
 const FLAGS = [
   ["can_see_vendor_costs", "canSeeVendorCosts", "See vendor costs in the Cost simulator"],
   ["can_edit_catalog", "canEditCatalog", "Edit the catalog in the Cost simulator"],
-  ["can_override_costs", "canOverrideCosts", "Override costs in a quote"],
+  ["can_override_costs", "canOverrideCosts", "Edit item prices (override cost) in a quote"],
+  ["can_adjust_margin", "canAdjustMargin", "Use the profit margin slider"],
   ["can_edit_presets", "canEditPresets", "Edit presets"],
   ["can_see_all_dashboard_quotes", "canSeeAllDashboardQuotes", "See everyone's quotes"],
   ["can_access_dashboard", "canAccessDashboard", "Open the Cost simulator's own dashboard"],
@@ -228,6 +229,7 @@ export default function AccountsPage() {
         canSeeVendorCosts: fresh.flags.canSeeVendorCosts,
         canEditCatalog: fresh.flags.canEditCatalog,
         canOverrideCosts: fresh.flags.canOverrideCosts,
+        canAdjustMargin: fresh.flags.canAdjustMargin,
         canEditPresets: fresh.flags.canEditPresets,
         canSeeAllDashboardQuotes: fresh.flags.canSeeAllDashboardQuotes,
         canAccessDashboard: fresh.flags.canAccessDashboard,

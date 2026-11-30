@@ -433,6 +433,7 @@ const profileToUser = (p) => ({
   canEditCatalog: p.can_edit_catalog,
   canOverrideCosts: p.can_override_costs,
   canEditPresets: p.can_edit_presets,
+  canAdjustMargin: !!p.can_adjust_margin,
   canSeeAllDashboardQuotes: p.can_see_all_dashboard_quotes,
   canAccessDashboard: p.can_access_dashboard,
   sectionAccess: p.section_access ?? null,
@@ -676,6 +677,8 @@ export default function App() {
   const canSeeCosts = isGodUser || (effectiveUser?.canSeeVendorCosts !== false && !isFreelanceSales);
   const canEditCat = isGodUser || (!isFreelanceSales && !!effectiveUser?.canEditCatalog);
   const canEditPresets = isGodUser || (!isFreelanceSales && !!effectiveUser?.canEditPresets);
+  const canOverrideCost = canSeeCosts && (isGodUser || !!effectiveUser?.canOverrideCosts);
+  const canAdjustMargin = isGodUser || (!isFreelanceSales && !!effectiveUser?.canAdjustMargin);
   const canSeeAllQuotes = isGodUser || (!isFreelanceSales && !!effectiveUser?.canSeeAllDashboardQuotes);
   const canAccessDashboard = isGodUser || effectiveUser?.canAccessDashboard !== false;
 
@@ -696,6 +699,7 @@ export default function App() {
     canEditCatalog: false,
     canOverrideCosts: false,
     canEditPresets: false,
+    canAdjustMargin: false,
     canSeeAllDashboardQuotes: false,
     canAccessDashboard: true,
   });
@@ -984,6 +988,7 @@ export default function App() {
 
   const margin = currentQuote?.margin || 25;
   const setMargin = (val) => {
+    if (!canAdjustMargin) return;
     const requested = typeof val === "function" ? val(currentQuote.margin) : val;
     const finalMargin = isGodUser ? requested : Math.max(requested, userMinMargin);
     updateCurrentQuote({ margin: finalMargin });
@@ -1060,6 +1065,17 @@ export default function App() {
       prev.map((d, i) =>
         i === activeDayIndex ? { ...d, custom: (d.custom || []).filter((c) => c.id !== customId) } : d
       )
+    );
+  };
+
+  // Sets a manual price (replaces the calculated cost) for one line of a specific day.
+  const setDayItemOverride = (dayId, itemId, catId, itemName, value) => {
+    setDays((prev) =>
+      prev.map((d) => {
+        if (d.id !== dayId) return d;
+        const currentCfg = d.itemConfig[itemId] || defaultConfigFor(catId, itemName);
+        return { ...d, itemConfig: { ...d.itemConfig, [itemId]: { ...currentCfg, override: value } } };
+      })
     );
   };
 
@@ -1176,6 +1192,7 @@ export default function App() {
         canEditCatalog: false,
         canOverrideCosts: false,
         canEditPresets: false,
+        canAdjustMargin: false,
         canSeeAllDashboardQuotes: false,
         canAccessDashboard: true,
       });
@@ -1206,6 +1223,7 @@ export default function App() {
       canEditCatalog: !!user.canEditCatalog,
       canOverrideCosts: !!user.canOverrideCosts,
       canEditPresets: !!user.canEditPresets,
+      canAdjustMargin: !!user.canAdjustMargin,
       canSeeAllDashboardQuotes: !!user.canSeeAllDashboardQuotes,
       canAccessDashboard: user.canAccessDashboard !== false,
     });
@@ -2792,7 +2810,7 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
               </div>
 
               {/* Cost & Profit Margin Bar */}
-              {canSeeCosts ? (
+              {canSeeCosts || canAdjustMargin ? (
                 <div style={{ borderTop: `1px solid ${THEME.border}`, paddingTop: 12, paddingBottom: 6 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
                     <label style={{ fontSize: 12.5, fontWeight: 700, color: THEME.textMain, display: "flex", alignItems: "center", gap: 6 }}>
@@ -2808,18 +2826,26 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
                       Manual price is active, so the slider is ignored. Effective margin: {totals.effectiveMargin.toFixed(1)}%
                     </div>
                   )}
-                  <input
-                    type="range"
-                    min={isGodUser ? 0 : userMinMargin}
-                    max={100}
-                    value={margin}
-                    onChange={(e) => setMargin(Number(e.target.value))}
-                    style={{ width: "100%", display: "block" }}
-                  />
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 700, color: THEME.textMain, marginTop: 8 }}>
-                    <span>Vendor Cost: {idr(totals.cost)}</span>
-                    <span style={{ color: COLORS.profit }}>Est. Profit: {idr(totals.profit)}</span>
-                  </div>
+                  {canAdjustMargin ? (
+                    <input
+                      type="range"
+                      min={isGodUser ? 0 : userMinMargin}
+                      max={100}
+                      value={margin}
+                      onChange={(e) => setMargin(Number(e.target.value))}
+                      style={{ width: "100%", display: "block" }}
+                    />
+                  ) : (
+                    <div style={{ fontSize: 11.5, color: THEME.textMuted, fontWeight: 600 }}>
+                      Margin is fixed for your account. Ask the admin if you need to adjust it.
+                    </div>
+                  )}
+                  {canSeeCosts && (
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 700, color: THEME.textMain, marginTop: 8 }}>
+                      <span>Vendor Cost: {idr(totals.cost)}</span>
+                      <span style={{ color: COLORS.profit }}>Est. Profit: {idr(totals.profit)}</span>
+                    </div>
+                  )}
                 </div>
               ) : null}
             </div>
@@ -3013,6 +3039,27 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
                                     {caption}
                                   </div>
                                 )}
+                                {canOverrideCost && cat.id !== "custom" && (
+                                  <div style={{ marginTop: 4, display: "flex", alignItems: "center", gap: 4 }}>
+                                    <span style={{ fontSize: 10.5, color: COLORS.coral, fontWeight: 700 }}>Edit price:</span>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      placeholder={String(Math.round(computeItemCost(item, { ...cfg, override: "" }, totalPax, weightedPax)))}
+                                      value={cfg.override || ""}
+                                      onChange={(e) => setDayItemOverride(day.id, item.id, cat.id, item.name, e.target.value)}
+                                      style={{ width: 100, padding: "2px 4px", fontSize: 11, borderRadius: 4, border: `1px solid ${THEME.border}`, background: "#FFF", color: COLORS.ink }}
+                                    />
+                                    {cfg.override ? (
+                                      <button
+                                        onClick={() => setDayItemOverride(day.id, item.id, cat.id, item.name, "")}
+                                        style={{ fontSize: 10.5, background: "none", border: "none", color: COLORS.coral, cursor: "pointer", fontWeight: 700, padding: 0 }}
+                                      >
+                                        Reset
+                                      </button>
+                                    ) : null}
+                                  </div>
+                                )}
                               </div>
 
                               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -3154,19 +3201,6 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
                               <div>
                                 <div style={{ fontSize: 13, color: THEME.textMain, fontWeight: 600 }}>{item.name}</div>
                                 {canSeeCosts && <div style={{ fontSize: 11.5, color: THEME.textMuted, fontWeight: 600 }}>{ruleCaption(item, cfg, totalPax)}</div>}
-                                
-                                {effectiveUser?.canOverrideCosts && selected && (
-                                  <div style={{ marginTop: 4, display: "flex", alignItems: "center", gap: 4 }}>
-                                    <span style={{ fontSize: 10.5, color: COLORS.coral, fontWeight: 700 }}>Custom Cost Override:</span>
-                                    <input
-                                      type="number"
-                                      placeholder={item.price}
-                                      value={cfg.override || ""}
-                                      onChange={(e) => updateActiveDayConfig(item.id, cat.id, item.name, { override: e.target.value })}
-                                      style={{ width: 80, padding: "2px 4px", fontSize: 11, borderRadius: 4, border: `1px solid ${THEME.border}`, background: "#FFF", color: COLORS.ink }}
-                                    />
-                                  </div>
-                                )}
                               </div>
                               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                                 {cfg.mode === "flat" ? (
