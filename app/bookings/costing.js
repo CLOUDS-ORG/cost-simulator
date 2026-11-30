@@ -161,7 +161,8 @@ export function costBooking(b, catalog, areaMap = {}, overrides = {}) {
   if (carName) add("Car Nusa Penida", b.package.length > 40 ? "Island car (from package)" : `Island car (${b.package})`, hit("car", findItem(catalog, "car", (n) => n === carName)));
 
   // 2. Fast boat
-  const boatText = [...(b.boat_vendor || []), b.boat_sanur, b.boat_panida].filter(Boolean).join(" ").toLowerCase();
+  // "No fast boat" bookings (no boat ticket, e.g. the guests are already on the island) carry no boat cost at all.
+  const boatText = b.no_fastboat ? "" : [...(b.boat_vendor || []), b.boat_sanur, b.boat_panida].filter(Boolean).join(" ").toLowerCase();
   if (boatText.trim()) {
     const vendor = BOAT_VENDORS.find(([k]) => boatText.includes(k));
     const isReturn = Boolean(b.boat_sanur && b.boat_panida) || /\d[.:]\d{2}\s*-\s*\d{1,2}[.:]\d{2}/.test(boatText);

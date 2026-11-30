@@ -210,7 +210,7 @@ export default function BookingsPage() {
   const clearFilters = () => { setMonth(""); setDateFilter(""); setAgentFilter(""); setPicFilter(""); setGuideFilter(""); setSearch(""); };
   const filteredIds = visibleBookings.filter((b) => b.status !== "Cancelled").map((b) => b.id);
 
-  const save = async (b) => {
+  const save = async (b, price) => {
     const row = {
       ...b,
       guest_names: b.guest_names.map((n) => n.trim()).filter(Boolean),
@@ -218,12 +218,24 @@ export default function BookingsPage() {
       pax: Number(b.pax) || 1,
       updated_at: new Date().toISOString(),
     };
-    const { error: err } = row.id
-      ? await supabase.from("bookings").update(row).eq("id", row.id)
-      : await supabase.from("bookings").insert(row);
-    if (err) {
-      setError(`Could not save: ${err.message}`);
+    const saved = row.id
+      ? await supabase.from("bookings").update(row).eq("id", row.id).select("id").single()
+      : await supabase.from("bookings").insert(row).select("id").single();
+    if (saved.error) {
+      setError(`Could not save: ${saved.error.message}`);
       return false;
+    }
+    // Special price (accounting only): the form passes undefined when it was not touched.
+    if (price !== undefined) {
+      const fin = price === null
+        ? await supabase.from("booking_finance").delete().eq("booking_id", saved.data.id)
+        : await supabase.from("booking_finance").upsert({ booking_id: saved.data.id, sale_price: price, updated_at: new Date().toISOString() });
+      if (fin.error) {
+        setError(`The booking is saved, but the price was not: ${fin.error.message}`);
+        setEditing(null);
+        load();
+        return false;
+      }
     }
     setEditing(null);
     load();
@@ -454,7 +466,7 @@ export default function BookingsPage() {
         )}
       </div>
 
-      {editing && <BookingForm initial={editing} suggestions={suggestions} options={options} catalog={catalog} onSave={save} onClose={() => setEditing(null)} />}
+      {editing && <BookingForm initial={editing} suggestions={suggestions} options={options} catalog={catalog} canPrice={canOpen(auth.profile, "accounting")} onSave={save} onClose={() => setEditing(null)} />}
     </Shell>
   );
 }
@@ -555,7 +567,7 @@ function Choice({ label, value, onChange, options, required, placeholder }) {
   );
 }
 
-function BookingForm({ initial, suggestions, options, catalog, onSave, onClose }) {
+function BookingForm({ initial, suggestions, options, catalog, canPrice, onSave, onClose }) {
   const [b, setB] = useState({
     ...initial,
     guest_names: initial.guest_names?.length ? initial.guest_names : [""],
@@ -566,6 +578,21 @@ function BookingForm({ initial, suggestions, options, catalog, onSave, onClose }
   const [customIncl, setCustomIncl] = useState((initial.inclusions || []).filter((x) => !standardIncl.includes(x)).join("\n"));
   const [saving, setSaving] = useState(false);
   const set = (patch) => setB((prev) => ({ ...prev, ...patch }));
+
+  // Special price for this booking (total in Rp, accounting only). Empty = use the quote or the agent's contract rate.
+  const [price, setPrice] = useState("");
+  const [priceLoaded, setPriceLoaded] = useState(null); // null = not loaded / none, number = saved price
+  const [priceTouched, setPriceTouched] = useState(false);
+  useEffect(() => {
+    if (!canPrice || !initial.id) return;
+    let live = true;
+    supabase.from("booking_finance").select("sale_price").eq("booking_id", initial.id).maybeSingle().then(({ data }) => {
+      if (!live || !data) return;
+      setPriceLoaded(Number(data.sale_price));
+      setPrice((p) => (p === "" ? String(Math.round(Number(data.sale_price))) : p));
+    });
+    return () => { live = false; };
+  }, [canPrice, initial.id]);
 
   const setGuest = (i, v) => set({ guest_names: b.guest_names.map((n, idx) => (idx === i ? v : n)) });
 
@@ -600,10 +627,24 @@ function BookingForm({ initial, suggestions, options, catalog, onSave, onClose }
     set(patch);
   };
 
+  // "No fast boat": the booking has no boat ticket, so no boat cost and no boat times or Fast Boat inclusion line.
+  const toggleNoBoat = (on) => {
+    if (!on) return set({ no_fastboat: false });
+    const checked = standardIncl.filter((x) => b.inclusions.includes(x) && x !== "Fast Boat");
+    setInclusions(checked, customIncl);
+    set({ no_fastboat: true, boat_vendor: [], boat_sanur: "", boat_panida: "" });
+  };
+
   const submit = async (e) => {
     e.preventDefault();
     setSaving(true);
-    await onSave(b);
+    let p;
+    if (canPrice && priceTouched) {
+      const clean = String(price).replace(/[^\d]/g, "");
+      p = clean === "" ? null : Number(clean);
+      if (p === null && priceLoaded === null) p = undefined; // nothing saved and nothing typed
+    }
+    await onSave(b, p);
     setSaving(false);
   };
 
@@ -683,10 +724,14 @@ function BookingForm({ initial, suggestions, options, catalog, onSave, onClose }
 
           <div className="sm:col-span-2">
             <label className={labelCls}>Boat vendor (fast boat)</label>
-            <div className="grid gap-1 sm:grid-cols-2">
+            <label className={`${checkbox} mb-2 rounded-lg border border-amber-300 bg-amber-50 p-2 font-semibold`}>
+              <input type="checkbox" className="mt-1" checked={Boolean(b.no_fastboat)} onChange={(e) => toggleNoBoat(e.target.checked)} />
+              <span>No fast boat <span className="font-normal text-slate-600">(this booking has no boat ticket: no boat cost, no boat times)</span></span>
+            </label>
+            <div className={`grid gap-1 sm:grid-cols-2 ${b.no_fastboat ? "pointer-events-none opacity-40" : ""}`}>
               {options.boatVendors.map((o) => (
                 <label key={o} className={checkbox}>
-                  <input type="checkbox" className="mt-1" checked={b.boat_vendor.includes(o)} onChange={() => toggleBoat(o)} />
+                  <input type="checkbox" className="mt-1" disabled={Boolean(b.no_fastboat)} checked={b.boat_vendor.includes(o)} onChange={() => toggleBoat(o)} />
                   <span>{o}</span>
                 </label>
               ))}
@@ -694,11 +739,11 @@ function BookingForm({ initial, suggestions, options, catalog, onSave, onClose }
           </div>
           <div>
             <label className={labelCls}>Boat departure Sanur</label>
-            <input className={inputCls} placeholder="07.30 hrs Sanjaya Fast Boat" value={b.boat_sanur} onChange={(e) => set({ boat_sanur: e.target.value })} />
+            <input disabled={Boolean(b.no_fastboat)} className={`${inputCls} disabled:opacity-40`} placeholder="07.30 hrs Sanjaya Fast Boat" value={b.boat_sanur} onChange={(e) => set({ boat_sanur: e.target.value })} />
           </div>
           <div>
             <label className={labelCls}>Boat departure Panida</label>
-            <input className={inputCls} placeholder="16.30 hrs Sanjaya Fast Boat" value={b.boat_panida} onChange={(e) => set({ boat_panida: e.target.value })} />
+            <input disabled={Boolean(b.no_fastboat)} className={`${inputCls} disabled:opacity-40`} placeholder="16.30 hrs Sanjaya Fast Boat" value={b.boat_panida} onChange={(e) => set({ boat_panida: e.target.value })} />
           </div>
 
           <div>
@@ -753,6 +798,20 @@ function BookingForm({ initial, suggestions, options, catalog, onSave, onClose }
                 <option value="">Not chosen (the cheapest/first menu is assumed)</option>
                 {lunchMenusFor(b.restaurant, catalog).map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
+            </div>
+          )}
+
+          {canPrice && (
+            <div className="sm:col-span-2">
+              <label className={labelCls}>Special price for this booking (total, Rp)</label>
+              <input
+                inputMode="numeric"
+                className={inputCls}
+                placeholder="Leave empty to use the quote or the agent's contract rate"
+                value={price}
+                onChange={(e) => { setPrice(e.target.value); setPriceTouched(true); }}
+              />
+              <p className="mt-1 text-xs text-slate-500">The total the guests pay for the whole booking, not per pax. It replaces the contract rate for this booking only.</p>
             </div>
           )}
 

@@ -101,6 +101,7 @@ export function emptyBooking(date = baliDate(1)) {
     agent: "",
     pic_agent: "",
     boat_vendor: [],
+    no_fastboat: false,
     car_unit: "",
     snorkeling_vendor: "",
     package: "",
