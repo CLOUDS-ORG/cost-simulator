@@ -122,7 +122,7 @@ export default function DashboardPage() {
       <Shell>
         <div className="p-6">
           <p className="mb-3 text-slate-700">Please log in first.</p>
-          <Link href="/" className="rounded-lg bg-teal-700 px-4 py-2 font-semibold text-white">Go to login</Link>
+          <Link href="/cost-simulator" className="rounded-lg bg-teal-700 px-4 py-2 font-semibold text-white">Go to login</Link>
         </div>
       </Shell>
     );

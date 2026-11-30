@@ -104,7 +104,7 @@ export default function PassengerListPage() {
   if (state.status === "loggedout")
     return (
       <p style={{ padding: 24 }}>
-        Please <Link href="/" style={{ color: "#0f766e", fontWeight: 700 }}>log in</Link> first, then open the passenger list again.
+        Please <Link href="/cost-simulator" style={{ color: "#0f766e", fontWeight: 700 }}>log in</Link> first, then open the passenger list again.
       </p>
     );
   if (state.status === "error") return <p style={{ padding: 24, color: "#b91c1c" }}>{state.message}</p>;

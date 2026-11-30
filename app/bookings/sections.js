@@ -69,6 +69,6 @@ export function sectionsFor(profile) {
   if (canOpen(profile, "accounting")) out.push({ key: "accounting", href: "/bookings/accounting", title: "Accounting", desc: "Cost and sale price of every booking, hotel areas, CSV for Google Sheets.", Icon: Calculator });
   if (canOpen(profile, "accounting")) out.push({ key: "rates", href: "/bookings/rates", title: "Contract rates", desc: "Master data of the agent contract rates (CR). Update rates; bookings without a price use them.", Icon: Tags });
   if (canOpen(profile, "accounts")) out.push({ key: "accounts", href: "/accounts", title: "Accounts & permissions", desc: "See every account, add people, change roles and decide who can open what.", Icon: ShieldCheck });
-  if (canOpen(profile, "simulator")) out.push({ key: "simulator", href: "/?app=simulator", title: "Cost simulator", desc: "Build and price a tour quote.", Icon: Compass });
+  if (canOpen(profile, "simulator")) out.push({ key: "simulator", href: "/cost-simulator", title: "Cost simulator", desc: "Build and price a tour quote.", Icon: Compass });
   return out;
 }
