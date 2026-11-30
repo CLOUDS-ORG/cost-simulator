@@ -7,6 +7,7 @@ import ThemeToggle from "../ThemeToggle";
 import AppMenu from "../AppMenu";
 import { costBooking, guessArea, hotelSegments, idr, transferAreas } from "../costing";
 import { canOpen } from "../sections";
+import { guideFor } from "../accountingGuide";
 import { financeMaps, salePriceFor, contractCheck } from "../finance";
 import { amountInWords, invoiceTotal, numberSuffix, rowsFromBookings } from "../invoice";
 import { createInvoiceSheet, googleConfigured } from "../googleSheet";
@@ -126,7 +127,9 @@ export default function AccountingPage() {
         const sale = salePriceFor(b, fin);
         // Compare a price entered by hand (or taken from a quote) with the agent's contract rate.
         const crc = sale.source === "entered" || sale.source === "quote" ? contractCheck(b, sale.price, rates) : null;
-        return { b, cost, sale, crc, profit: sale.price === null ? null : sale.price - cost.total };
+        const profit = sale.price === null ? null : sale.price - cost.total;
+        const row = { b, cost, sale, crc, profit };
+        return { ...row, guide: guideFor(row) };
       });
   }, [bookings, catalog, areaMap, fin, rates, month, search, showCancelled]);
 
@@ -359,7 +362,7 @@ export default function AccountingPage() {
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ b, cost, sale, crc, profit }) => (
+              {rows.map(({ b, cost, sale, crc, profit, guide }) => (
                 <React.Fragment key={b.id}>
                   <tr
                     className={`cursor-pointer border-t border-slate-100 hover:bg-slate-50 ${b.status === "Cancelled" ? "opacity-50" : ""}`}
@@ -418,13 +421,30 @@ export default function AccountingPage() {
                       >
                         Invoice
                       </button>
-                      {cost.missing > 0 && <span className="rounded bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800">{cost.missing} missing</span>}
-                      {cost.missing === 0 && cost.issues > 0 && <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">{cost.issues} to check</span>}
+                      {guide.some((g) => g.level === "bad") && <span className="rounded bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800">{guide.filter((g) => g.level === "bad").length} problem</span>}
+                      {!guide.some((g) => g.level === "bad") && guide.length > 0 && <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">{guide.length} to check</span>}
                     </td>
                   </tr>
                   {open[b.id] && (
                     <tr className="bg-slate-50">
                       <td colSpan={9} className="px-3 py-3">
+                        {guide.length > 0 && (
+                          <div className="mb-3 space-y-2">
+                            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">What to check and fix</p>
+                            {guide.map((g, i) => (
+                              <div key={i} className={`rounded-lg border p-2 text-sm ${g.level === "bad" ? "border-red-200 bg-red-50" : "border-amber-200 bg-amber-50"}`}>
+                                <p className={`font-semibold ${g.level === "bad" ? "text-red-800" : "text-amber-900"}`}>{g.title}</p>
+                                <p className="text-slate-700">{g.why}</p>
+                                <p className="text-slate-900"><span className="font-semibold">What to do: </span>{g.fix}</p>
+                                {g.anchor === "areas" && !showAreas && (
+                                  <button onClick={() => setShowAreas(true)} className="mt-1 text-xs font-semibold text-teal-800 underline">Show hotel areas</button>
+                                )}
+                                {g.href && <Link href={g.href} className="mt-1 inline-block text-xs font-semibold text-teal-800 underline">{g.hrefLabel}</Link>}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {guide.length === 0 && b.status !== "Cancelled" && <p className="mb-3 text-sm font-semibold text-emerald-700">Nothing to fix on this booking.</p>}
                         <table className="w-full text-left text-sm">
                           <tbody>
                             {cost.lines.map((l, i) => (
