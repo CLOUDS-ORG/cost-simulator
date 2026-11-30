@@ -43,6 +43,7 @@ export default function AccountingPage() {
   const [showCancelled, setShowCancelled] = useState(false);
   const [open, setOpen] = useState({});
   const [showAreas, setShowAreas] = useState(false);
+  const [perPax, setPerPax] = useState({}); // booking id -> true when its sale price is typed per pax
   const [picked, setPicked] = useState({}); // booking id -> true, for the invoice
   const [invoice, setInvoice] = useState(null); // open invoice dialog
 
@@ -96,7 +97,9 @@ export default function AccountingPage() {
   const fin = useMemo(() => financeMaps(bookings, financeRows, quotes, rates), [bookings, financeRows, quotes, rates]);
 
   const saveSale = async (b, text) => {
-    const clean = String(text).replace(/[^\d.]/g, "");
+    const clean0 = String(text).replace(/[^\d.]/g, "");
+    // Typed per pax: store the whole sale (price x pax); the table always keeps the total.
+    const clean = clean0 !== "" && perPax[b.id] ? String(Math.round(Number(clean0) * (Number(b.pax) || 1))) : clean0;
     const res = clean === ""
       ? await supabase.from("booking_finance").delete().eq("booking_id", b.id)
       : await supabase.from("booking_finance").upsert({ booking_id: b.id, sale_price: Number(clean), updated_at: new Date().toISOString() });
@@ -386,19 +389,43 @@ export default function AccountingPage() {
                     <td className="px-3 py-2 text-right">{b.pax}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right font-semibold">{idr(cost.total)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
-                      <input
-                        key={`${b.id}-${sale.price}-${sale.source}`}
-                        inputMode="numeric"
-                        className={`${inputCls} w-32 py-1 text-right text-sm ${sale.source === "quote" ? "border-amber-400 bg-amber-50" : sale.source === "contract" ? "border-sky-400 bg-sky-50" : ""}`}
-                        placeholder="Rp"
-                        defaultValue={sale.price === null ? "" : Math.round(sale.price)}
-                        title={sale.source === "quote" ? "Taken from the quote. Type to replace it." : sale.source === "contract" ? "Contract rate x pax (Contract rates page). Type to replace it." : "Amount the guest paid"}
-                        onBlur={(e) => {
-                          const v = e.target.value.trim();
-                          const current = sale.price === null ? "" : String(Math.round(sale.price));
-                          if (v !== current) saveSale(b, v);
-                        }}
-                      />
+                      {(() => {
+                        const pp = !!perPax[b.id];
+                        const pax = Number(b.pax) || 1;
+                        const shown = sale.price === null ? "" : String(Math.round(pp ? sale.price / pax : sale.price));
+                        return (
+                          <>
+                            <div className="flex items-center justify-end gap-1">
+                              <select
+                                aria-label="Sale price is"
+                                className="rounded border border-slate-300 bg-white px-1 py-1 text-xs text-slate-700"
+                                value={pp ? "pax" : "total"}
+                                onChange={(e) => setPerPax((m) => ({ ...m, [b.id]: e.target.value === "pax" }))}
+                              >
+                                <option value="total">Total</option>
+                                <option value="pax">/ pax</option>
+                              </select>
+                              <input
+                                key={`${b.id}-${sale.price}-${sale.source}-${pp}`}
+                                inputMode="numeric"
+                                className={`${inputCls} w-28 py-1 text-right text-sm ${sale.source === "quote" ? "border-amber-400 bg-amber-50" : sale.source === "contract" ? "border-sky-400 bg-sky-50" : ""}`}
+                                placeholder={pp ? "Rp / pax" : "Rp total"}
+                                defaultValue={shown}
+                                title={sale.source === "quote" ? "Taken from the quote. Type to replace it." : sale.source === "contract" ? "Contract rate x pax (Contract rates page). Type to replace it." : pp ? `Price per pax. Saved as price x ${pax} pax` : "Whole amount the guest paid"}
+                                onBlur={(e) => {
+                                  const v = e.target.value.trim();
+                                  if (v !== shown) saveSale(b, v);
+                                }}
+                              />
+                            </div>
+                            {sale.price !== null && (
+                              <div className="mt-0.5 text-[10px] text-slate-500">
+                                {pp ? `= ${idr(sale.price)} total` : `= ${idr(Math.round(sale.price / pax))} / pax`}
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
                       {sale.source === "contract" && <div className="mt-0.5 text-[10px] font-semibold text-sky-700">CR price</div>}
                       {crc && crc.state !== "ok" && (
                         <div
