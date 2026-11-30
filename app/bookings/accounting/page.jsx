@@ -467,6 +467,7 @@ export default function AccountingPage() {
                                   <button onClick={() => setShowAreas(true)} className="mt-1 text-xs font-semibold text-teal-800 underline">Show hotel areas</button>
                                 )}
                                 {g.href && <Link href={g.href} className="mt-1 inline-block text-xs font-semibold text-teal-800 underline">{g.hrefLabel}</Link>}
+                                {g.href2 && <Link href={g.href2} className="ml-3 mt-1 inline-block text-xs font-semibold text-teal-800 underline">{g.hrefLabel2}</Link>}
                               </div>
                             ))}
                           </div>
