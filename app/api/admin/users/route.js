@@ -8,6 +8,9 @@ const FREELANCE_ROLES = ["Freelance Sales", "Partner Agency / B2B Reseller"];
 const BOOKING_ROLE = "Booking Staff";
 const GUIDE_ROLE = "Tour Guide / Field Lead"; // sees only own bookings and own schedule (matched by account name)
 const isRestricted = (role) => FREELANCE_ROLES.includes(role) || role === BOOKING_ROLE || role === GUIDE_ROLE;
+const ACCOUNTING_ROLE = "Accounting";
+// Default permissions of the Accounting role. Stored explicitly in section_access so the database enforces exactly these.
+const ACCOUNTING_PERMS = ["bookings", "booking_edit", "quotes", "lists", "guides", "accounting", "simulator"];
 const EDITABLE_ROLES = [
   "Staff Agent",
   "Freelance Sales",
@@ -15,6 +18,7 @@ const EDITABLE_ROLES = [
   "Tour Guide / Field Lead",
   "Operations & Finance",
   "Admin Manager",
+  ACCOUNTING_ROLE,
   BOOKING_ROLE,
 ];
 
@@ -27,7 +31,10 @@ function allowedPerms(role) {
   if (FREELANCE_ROLES.includes(role)) return ALL_PERMS.filter((k) => k !== "dashboard" && k !== "accounting" && k !== "guides_edit");
   return ALL_PERMS;
 }
-const cleanAccess = (role, list) => (Array.isArray(list) ? allowedPerms(role).filter((k) => list.includes(k)) : null);
+const cleanAccess = (role, list) => {
+  if (Array.isArray(list)) return allowedPerms(role).filter((k) => list.includes(k));
+  return role === ACCOUNTING_ROLE ? ACCOUNTING_PERMS : null;
+};
 
 function adminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;

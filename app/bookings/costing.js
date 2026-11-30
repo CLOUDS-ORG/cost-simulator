@@ -7,7 +7,7 @@
 // so its cost is not included in the total until the catalog has a rate for it.
 
 // Roles allowed to open the accounting page (keep in sync with is_accounting() in supabase/booking-accounting.sql).
-export const ACCOUNTING_ROLES = ["GOD", "Operations & Finance", "Admin Manager"];
+export const ACCOUNTING_ROLES = ["GOD", "Operations & Finance", "Admin Manager", "Accounting"];
 
 export const idr = (n) => "Rp" + Math.round(n || 0).toLocaleString("id-ID");
 

@@ -15,6 +15,7 @@ const ROLES = [
   "Tour Guide / Field Lead",
   "Operations & Finance",
   "Admin Manager",
+  "Accounting",
   "Booking Staff",
 ];
 const RESTRICTED = ["Freelance Sales", "Partner Agency / B2B Reseller", "Booking Staff", "Tour Guide / Field Lead"];
