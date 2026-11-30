@@ -664,6 +664,11 @@ export default function App() {
   // Accounts whose permission list (Accounts & permissions page) leaves out the Cost simulator go there too.
   useEffect(() => {
     if (!currentUser || typeof window === "undefined") return;
+    // Opening the bare address while logged in lands on the home page; the portal's "Cost simulator" card opens /?app=simulator.
+    if (new URLSearchParams(window.location.search).get("app") !== "simulator") {
+      window.location.replace("/portal");
+      return;
+    }
     if (currentUser.role === "Booking Staff" || currentUser.role === "Tour Guide / Field Lead") window.location.replace("/portal");
     else if (currentUser.role !== "GOD" && Array.isArray(currentUser.sectionAccess) && !currentUser.sectionAccess.includes("simulator"))
       window.location.replace("/portal");
