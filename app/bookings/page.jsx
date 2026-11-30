@@ -66,7 +66,7 @@ export default function BookingsPage() {
     else { setOptionsError(""); setOptionRows(r.data || []); }
   }, []);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (profile) => {
     // Booking Staff own no quotes, so the database returns none for them.
     const q = await supabase.from("quotes").select("data").order("updated_at", { ascending: false }).limit(500);
     const all = [];
@@ -86,6 +86,14 @@ export default function BookingsPage() {
     else setError("");
     setBookings(all);
     setQuotes((q.data || []).map((r) => r.data));
+    // Link like /bookings?edit=<id> (from the Accounting guide) opens that booking's edit form straight away.
+    const want = new URLSearchParams(window.location.search).get("edit");
+    if (want && profile) {
+      const found = all.find((b) => b.id === want);
+      if (found && canOpen(profile, "booking_edit")) setEditing(found);
+      else if (!found) setError("That booking was not found. It may have been deleted.");
+      window.history.replaceState(null, "", window.location.pathname);
+    }
   }, []);
 
   useEffect(() => {
@@ -103,7 +111,7 @@ export default function BookingsPage() {
       const want = new URLSearchParams(window.location.search).get("tab");
       if (want === "quotes" && canOpen(p, "quotes")) setTab("quotes");
       if (want === "lists" && canOpen(p, "lists")) setTab("lists");
-      load();
+      load(p);
       loadOptions();
     })();
   }, [load, loadOptions]);
