@@ -8,6 +8,7 @@ import AppMenu from "../AppMenu";
 import { costBooking, guessArea, hotelSegments, idr, transferAreas } from "../costing";
 import { canOpen } from "../sections";
 import { financeMaps, salePriceFor, contractCheck } from "../finance";
+import { amountInWords, downloadXlsx, invoiceTotal, numberSuffix, printPdf, rowsFromBookings } from "../invoice";
 
 // Accounting view: every booking with its cost, worked out from the cost simulator catalog.
 // Open to the roles in ACCOUNTING_ROLES only.
@@ -40,6 +41,8 @@ export default function AccountingPage() {
   const [showCancelled, setShowCancelled] = useState(false);
   const [open, setOpen] = useState({});
   const [showAreas, setShowAreas] = useState(false);
+  const [picked, setPicked] = useState({}); // booking id -> true, for the invoice
+  const [invoice, setInvoice] = useState(null); // open invoice dialog
 
   const load = useCallback(async () => {
     const all = [];
@@ -164,6 +167,56 @@ export default function AccountingPage() {
     if (!fresh.error) setAreaRows(fresh.data || []);
   };
 
+  const openInvoice = (ids) => {
+    const chosen = rows.filter((r) => ids.includes(r.b.id));
+    if (!chosen.length) return;
+    const agents = [...new Set(chosen.map((r) => r.b.agent).filter(Boolean))];
+    const today = baliDate(0);
+    setInvoice({
+      number: "",
+      date: today,
+      billTo: agents.join("\n"),
+      rows: rowsFromBookings(chosen),
+      busy: false,
+      msg: "",
+    });
+  };
+  const patchInvoice = (patch) => setInvoice((v) => ({ ...v, ...patch }));
+  const patchInvoiceRow = (i, patch) =>
+    setInvoice((v) => ({
+      ...v,
+      rows: v.rows.map((r, k) => {
+        if (k !== i) return r;
+        const next = { ...r, ...patch };
+        // Keep Total = Price x Qty unless the total itself was typed.
+        if (!("total" in patch) && ("price" in patch || "qty" in patch)) next.total = (Number(next.price) || 0) * (Number(next.qty) || 0);
+        return next;
+      }),
+    }));
+  const invoiceReady = (v) => {
+    if (!v.number.trim()) return "Type the invoice number first (it is never filled in automatically).";
+    if (!v.billTo.trim()) return "Fill in Bill To.";
+    if (v.rows.some((r) => !(Number(r.total) > 0))) return "Every row needs a price. Enter the sale price in the table first.";
+    return "";
+  };
+  const runInvoice = async (kind) => {
+    const problem = invoiceReady(invoice);
+    if (problem) return patchInvoice({ msg: problem });
+    patchInvoice({ busy: true, msg: "" });
+    try {
+      if (kind === "pdf") {
+        if (!printPdf(invoice)) patchInvoice({ msg: "The browser blocked the new window. Allow pop-ups for this site and try again." });
+      } else {
+        await downloadXlsx(invoice);
+        if (kind === "sheet") patchInvoice({ msg: "Downloaded. Open Google Drive > New > File upload, then open the file with Google Sheets." });
+      }
+    } catch (e) {
+      patchInvoice({ msg: `Could not create the invoice: ${e.message}` });
+    }
+    patchInvoice({ busy: false });
+  };
+  const pickedIds = Object.keys(picked).filter((id) => picked[id]);
+
   const exportCsv = () => {
     const head = ["Date", "Status", "Agent", "Guests", "Pax", "Package", "Hotel", "Cost total (IDR)", "Sale price (IDR)", "Profit (IDR)", "Price source", "CR total (IDR)", "CR check", "Cost lines", "Needs checking"];
     const body = rows.map(({ b, cost, sale, crc, profit }) => [
@@ -222,6 +275,14 @@ export default function AccountingPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <ThemeToggle />
+          <button
+            onClick={() => openInvoice(pickedIds)}
+            disabled={!pickedIds.length}
+            className="rounded-lg bg-amber-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-40"
+            title="Tick bookings in the table, then create one invoice for them"
+          >
+            Invoice ({pickedIds.length})
+          </button>
           <button onClick={exportCsv} className="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white">Download CSV (Google Sheets)</button>
           <AppMenu profile={auth.profile} />
         </div>
@@ -288,6 +349,7 @@ export default function AccountingPage() {
           <table className="w-full min-w-[760px] text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
               <tr>
+                <th className="w-8 px-3 py-2"></th>
                 <th className="px-3 py-2">Date</th>
                 <th className="px-3 py-2">Guests</th>
                 <th className="px-3 py-2">Agent</th>
@@ -305,6 +367,14 @@ export default function AccountingPage() {
                     className={`cursor-pointer border-t border-slate-100 hover:bg-slate-50 ${b.status === "Cancelled" ? "opacity-50" : ""}`}
                     onClick={() => setOpen((o) => ({ ...o, [b.id]: !o[b.id] }))}
                   >
+                    <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        aria-label="Include in invoice"
+                        checked={!!picked[b.id]}
+                        onChange={(e) => setPicked((p) => ({ ...p, [b.id]: e.target.checked }))}
+                      />
+                    </td>
                     <td className="whitespace-nowrap px-3 py-2">{longDate(b.activity_date).replace(/^\w+, /, "")}</td>
                     <td className="px-3 py-2">
                       {b.guest_names[0] || "-"}
@@ -341,14 +411,22 @@ export default function AccountingPage() {
                     <td className={`whitespace-nowrap px-3 py-2 text-right font-semibold ${profit !== null && profit < 0 ? "text-red-700" : ""}`}>
                       {profit === null ? <span className="font-normal text-slate-400">-</span> : idr(profit)}
                     </td>
-                    <td className="px-3 py-2 text-right">
+                    <td className="whitespace-nowrap px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        onClick={() => openInvoice([b.id])}
+                        disabled={sale.price === null || b.status === "Cancelled"}
+                        className="mr-2 rounded border border-amber-600 px-2 py-0.5 text-xs font-semibold text-amber-700 disabled:opacity-30"
+                        title={sale.price === null ? "Enter the sale price first" : "Create an invoice for this booking"}
+                      >
+                        Invoice
+                      </button>
                       {cost.missing > 0 && <span className="rounded bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800">{cost.missing} missing</span>}
                       {cost.missing === 0 && cost.issues > 0 && <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">{cost.issues} to check</span>}
                     </td>
                   </tr>
                   {open[b.id] && (
                     <tr className="bg-slate-50">
-                      <td colSpan={8} className="px-3 py-3">
+                      <td colSpan={9} className="px-3 py-3">
                         <table className="w-full text-left text-sm">
                           <tbody>
                             {cost.lines.map((l, i) => (
@@ -377,7 +455,7 @@ export default function AccountingPage() {
                 </React.Fragment>
               ))}
               {rows.length === 0 && (
-                <tr><td colSpan={8} className="px-3 py-8 text-center text-slate-500">{catalog ? "No bookings for this filter." : "Loading the cost catalog…"}</td></tr>
+                <tr><td colSpan={9} className="px-3 py-8 text-center text-slate-500">{catalog ? "No bookings for this filter." : "Loading the cost catalog…"}</td></tr>
               )}
             </tbody>
           </table>
@@ -388,6 +466,63 @@ export default function AccountingPage() {
           Bali transfers are priced per car (4 pax per car) like the cost simulator.
         </p>
       </div>
+      {invoice && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4" onClick={() => !invoice.busy && setInvoice(null)}>
+          <div className="w-full max-w-4xl rounded-xl bg-white p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-lg font-bold text-slate-900">Create invoice</h2>
+              <button onClick={() => setInvoice(null)} className="text-sm font-semibold text-slate-500">Close</button>
+            </div>
+            <div className="mb-3 grid gap-3 sm:grid-cols-3">
+              <label className="text-sm font-semibold text-slate-700">
+                Invoice no.
+                <input
+                  className={`${inputCls} mt-1 w-full`}
+                  placeholder={`e.g. 33${numberSuffix(invoice.date)}`}
+                  value={invoice.number}
+                  onChange={(e) => patchInvoice({ number: e.target.value })}
+                />
+                <span className="text-xs font-normal text-slate-500">Typed by you. Ends with {numberSuffix(invoice.date)}</span>
+              </label>
+              <label className="text-sm font-semibold text-slate-700">
+                Date
+                <input type="date" className={`${inputCls} mt-1 w-full`} value={invoice.date} onChange={(e) => patchInvoice({ date: e.target.value })} />
+              </label>
+              <label className="text-sm font-semibold text-slate-700">
+                Bill to
+                <textarea className={`${inputCls} mt-1 w-full`} rows={2} value={invoice.billTo} onChange={(e) => patchInvoice({ billTo: e.target.value })} />
+              </label>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] text-left text-sm">
+                <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                  <tr><th className="px-2 py-1">Ref. no.</th><th className="px-2 py-1">Guests</th><th className="px-2 py-1">Qty</th><th className="px-2 py-1">Description</th><th className="px-2 py-1 text-right">Price</th><th className="px-2 py-1 text-right">Total</th></tr>
+                </thead>
+                <tbody>
+                  {invoice.rows.map((r, i) => (
+                    <tr key={r.id} className="border-t border-slate-100 align-top">
+                      <td className="px-2 py-1"><input className={`${inputCls} w-24 py-1 text-sm`} value={r.ref} onChange={(e) => patchInvoiceRow(i, { ref: e.target.value })} /></td>
+                      <td className="px-2 py-1"><textarea className={`${inputCls} w-44 py-1 text-sm`} rows={Math.min(4, r.guests.split("\n").length)} value={r.guests} onChange={(e) => patchInvoiceRow(i, { guests: e.target.value })} /></td>
+                      <td className="px-2 py-1"><input inputMode="numeric" className={`${inputCls} w-14 py-1 text-sm`} value={r.qty} onChange={(e) => patchInvoiceRow(i, { qty: e.target.value.replace(/\D/g, "") })} /></td>
+                      <td className="px-2 py-1"><textarea className={`${inputCls} w-56 py-1 text-sm`} rows={2} value={r.description} onChange={(e) => patchInvoiceRow(i, { description: e.target.value })} /></td>
+                      <td className="px-2 py-1 text-right"><input inputMode="numeric" className={`${inputCls} w-28 py-1 text-right text-sm`} value={r.price} onChange={(e) => patchInvoiceRow(i, { price: e.target.value.replace(/\D/g, "") })} /></td>
+                      <td className="px-2 py-1 text-right"><input inputMode="numeric" className={`${inputCls} w-28 py-1 text-right text-sm`} value={r.total} onChange={(e) => patchInvoiceRow(i, { total: e.target.value.replace(/\D/g, "") })} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-3 text-right text-base font-bold text-slate-900">Total {idr(invoiceTotal(invoice.rows))}</p>
+            <p className="text-right text-xs text-slate-500">{amountInWords(invoiceTotal(invoice.rows))}</p>
+            {invoice.msg && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900">{invoice.msg}</p>}
+            <div className="mt-3 flex flex-wrap justify-end gap-2">
+              <button disabled={invoice.busy} onClick={() => runInvoice("xlsx")} className="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Download XLSX</button>
+              <button disabled={invoice.busy} onClick={() => runInvoice("pdf")} className="rounded-lg bg-slate-800 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">PDF</button>
+              <button disabled={invoice.busy} onClick={() => runInvoice("sheet")} className="rounded-lg border border-teal-700 px-3 py-2 text-sm font-semibold text-teal-800 disabled:opacity-50">Google Sheet</button>
+            </div>
+          </div>
+        </div>
+      )}
     </Shell>
   );
 }
