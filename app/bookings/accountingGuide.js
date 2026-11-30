@@ -45,7 +45,7 @@ function lineGuide(l, b) {
     case "Guide":
       return { level: "warn", title: "Guide not assigned yet", why: "No guide name on the booking, so 1 guide day was assumed.", fix: "Assign the guide in the booking (Guide field). If the agent brings their own guide, type “Guide Agent” so no cost is added.", ...edit };
     case "Lunch":
-      return { level: "warn", title: `Lunch price guessed: ${lbl}`, why: "The restaurant has several menus and the booking does not say which one, so the first one was used.", fix: "Put the menu in the special request, like “menu 100k”, or confirm the price you really paid.", ...edit };
+      return { level: "warn", title: `Lunch price guessed: ${lbl}`, why: "The restaurant has several menus (for example 50k / 100k) and the booking does not say which one, so the first one was used.", fix: "Open the booking and choose the Lunch menu (price) in the dropdown under Lunch vendor.", ...edit };
     case "Fast boat":
       return { level: "warn", title: `Fast boat ticket type guessed: ${lbl}`, why: "The catalog has no ticket of the exact type (return / one way), so the other type was used.", fix: "Add the exact ticket type to the Fast boat list in the Catalog, or check that the boat times in the booking are right.", ...CATALOG };
     case "Snorkeling":

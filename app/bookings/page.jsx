@@ -17,6 +17,7 @@ import {
 import ThemeToggle from "./ThemeToggle";
 import AppMenu from "./AppMenu";
 import { canOpen } from "./sections";
+import { lunchMenusFor } from "./costing";
 
 const idr = (n) => "Rp" + Math.round(n || 0).toLocaleString("id-ID");
 
@@ -47,6 +48,7 @@ export default function BookingsPage() {
   const [guideFilter, setGuideFilter] = useState("");
   const [quoteFilter, setQuoteFilter] = useState("open");
   const [editing, setEditing] = useState(null);
+  const [catalog, setCatalog] = useState(null); // only accounts that may read the cost catalog get it; others use the default menu names
   const [error, setError] = useState("");
   const [optionRows, setOptionRows] = useState([]);
   const [optionsError, setOptionsError] = useState("");
@@ -86,6 +88,8 @@ export default function BookingsPage() {
     else setError("");
     setBookings(all);
     setQuotes((q.data || []).map((r) => r.data));
+    const cat = await supabase.from("app_state").select("value").eq("key", "catalog").maybeSingle();
+    if (!cat.error && Array.isArray(cat.data?.value)) setCatalog(cat.data.value);
     // Link like /bookings?edit=<id> (from the Accounting guide) opens that booking's edit form straight away.
     const want = new URLSearchParams(window.location.search).get("edit");
     if (want && profile) {
@@ -450,7 +454,7 @@ export default function BookingsPage() {
         )}
       </div>
 
-      {editing && <BookingForm initial={editing} suggestions={suggestions} options={options} onSave={save} onClose={() => setEditing(null)} />}
+      {editing && <BookingForm initial={editing} suggestions={suggestions} options={options} catalog={catalog} onSave={save} onClose={() => setEditing(null)} />}
     </Shell>
   );
 }
@@ -551,7 +555,7 @@ function Choice({ label, value, onChange, options, required, placeholder }) {
   );
 }
 
-function BookingForm({ initial, suggestions, options, onSave, onClose }) {
+function BookingForm({ initial, suggestions, options, catalog, onSave, onClose }) {
   const [b, setB] = useState({
     ...initial,
     guest_names: initial.guest_names?.length ? initial.guest_names : [""],
@@ -735,7 +739,22 @@ function BookingForm({ initial, suggestions, options, onSave, onClose }) {
             <input className={inputCls} value={b.hotel} onChange={(e) => set({ hotel: e.target.value })} />
           </div>
 
-          <Choice label="Lunch vendor" value={b.restaurant} onChange={(v) => set({ restaurant: v })} options={options.lunchVendors} placeholder="e.g. ORCA BC (Booked by ABS)" />
+          <Choice
+            label="Lunch vendor"
+            value={b.restaurant}
+            onChange={(v) => set({ restaurant: v, lunch_menu: lunchMenusFor(v, catalog).includes(b.lunch_menu) ? b.lunch_menu : "" })}
+            options={options.lunchVendors}
+            placeholder="e.g. ORCA BC (Booked by ABS)"
+          />
+          {lunchMenusFor(b.restaurant, catalog).length > 0 && (
+            <div>
+              <label className={labelCls}>Lunch menu (price)</label>
+              <select className={inputCls} value={b.lunch_menu || ""} onChange={(e) => set({ lunch_menu: e.target.value })}>
+                <option value="">Not chosen (the cheapest/first menu is assumed)</option>
+                {lunchMenusFor(b.restaurant, catalog).map((m) => <option key={m} value={m}>{m}</option>)}
+              </select>
+            </div>
+          )}
 
           <div className="sm:col-span-2 mt-2 border-t border-slate-200 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
             Also printed on the passenger list
