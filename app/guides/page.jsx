@@ -38,8 +38,11 @@ const DEPT_COLS = {
   "Sales & Marketing": [["IB", "IB"]],
 };
 const DEFAULT_RULE = { Guide: "5+1", Reservation: "5+1", "Sales & Marketing": "sunday" };
-const RULES = [["5+1", "5 days + 1 DO"], ["sunday", "Sunday off"], ["none", "No rule"]];
-const RULE_SHORT = { "5+1": "5+1 DO", sunday: "Sunday off", none: "" };
+const RULES = [["5+1", "5 days + 1 DO"], ["sunday", "Sunday off"], ["friday", "Friday off"], ["none", "No rule"]];
+const RULE_SHORT = { "5+1": "5+1 DO", sunday: "Sunday off", friday: "Friday off", none: "" };
+const RULE_WEEKDAY = { sunday: 0, friday: 5 }; // rules that mean "off on this weekday" (0 = Sunday)
+const RULE_DAYNAME = { sunday: "Sunday", friday: "Friday" };
+const DAYOFF_CODES = ["DO", "DO REQ"]; // the days off of a locked person; only the owner may change these
 const MANAGER_ROLES = ["GOD", "Operations & Finance", "Admin Manager"]; // may approve PH and type PH in the schedule
 const ordinal = (n) => `${n}th`;
 const CODE_CLS = Object.fromEntries(CODES.map((c) => [c.code, c.cls]));
@@ -88,6 +91,7 @@ export default function GuidesPage() {
   const asGuide = isGuide || Boolean(viewAs); // shows the guide's own view
   const days = useMemo(() => monthDays(month), [month]);
   const isManager = MANAGER_ROLES.includes(auth.profile?.role);
+  const isGod = auth.profile?.role === "GOD";
   // Only the real guides are matched to bookings and shown in "Check a day"; reservation and sales are only in the schedule.
   const guides = useMemo(() => staff.filter((s) => s.department === "Guide").map((s) => s.name), [staff]);
   const monthName = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -110,9 +114,9 @@ export default function GuidesPage() {
     (async () => {
       const first = days[0].iso;
       const last = days[days.length - 1].iso;
-      const g = await supabase.from("guide_staff").select("name,department,rule").order("sort_order").order("name");
+      const g = await supabase.from("guide_staff").select("name,department,rule,locked").order("sort_order").order("name");
       if (g.error) return setError(`Could not load guides: ${g.error.message}. Has supabase/booking-guides.sql and booking-schedule-staff.sql been run?`);
-      setStaff((g.data || []).map((r) => ({ name: r.name, department: r.department || "Guide", rule: r.rule || "5+1" })));
+      setStaff((g.data || []).map((r) => ({ name: r.name, department: r.department || "Guide", rule: r.rule || "5+1", locked: Boolean(r.locked) })));
       const h = await supabase.from("public_holidays").select("day,name,kind").gte("day", first).lte("day", last);
       setHolidays(Object.fromEntries((h.data || []).map((x) => [x.day, { name: x.name, kind: x.kind }])));
       const r = await supabase.from("guide_roster").select("guide,day,code").gte("day", first).lte("day", last);
@@ -193,7 +197,7 @@ export default function GuidesPage() {
     const res = await supabase.from("guide_staff").insert({ name, sort_order: staff.length + 1, department: newDept, rule });
     setBusy(false);
     if (res.error) return setError(`Could not add ${name}: ${res.error.message}`);
-    setStaff((x) => [...x, { name, department: newDept, rule }]);
+    setStaff((x) => [...x, { name, department: newDept, rule, locked: false }]);
     setNewGuide("");
   }
   async function removeGuide(g) {
@@ -201,6 +205,16 @@ export default function GuidesPage() {
     const res = await supabase.from("guide_staff").delete().eq("name", g);
     if (res.error) return setError(`Could not remove ${g}: ${res.error.message}`);
     setStaff((x) => x.filter((s) => s.name !== g));
+  }
+  // Owner only: lock a person so that nobody else can change their days off (the database enforces it too).
+  async function toggleLock(name) {
+    const before = Boolean(staff.find((s) => s.name === name)?.locked);
+    setStaff((x) => x.map((s) => (s.name === name ? { ...s, locked: !before } : s)));
+    const res = await supabase.from("guide_staff").update({ locked: !before }).eq("name", name);
+    if (res.error) {
+      setError(`Could not change the lock: ${res.error.message}`);
+      setStaff((x) => x.map((s) => (s.name === name ? { ...s, locked: before } : s)));
+    }
   }
   async function setRule(name, rule) {
     const before = staff.find((s) => s.name === name)?.rule;
@@ -211,17 +225,17 @@ export default function GuidesPage() {
       setStaff((x) => x.map((s) => (s.name === name ? { ...s, rule: before } : s)));
     }
   }
-  // "Sunday off" people: put DO on every Sunday of the month that is still empty.
-  async function fillSundays(people) {
+  // "Sunday off" / "Friday off" people: put DO on every such weekday of the month that is still empty.
+  async function fillOffDays(people) {
     const rows = [];
     for (const s of people) {
-      for (const d of days) if (d.dow === 0 && !roster[`${s.name}|${d.iso}`]) rows.push({ guide: s.name, day: d.iso, code: "DO", updated_at: new Date().toISOString() });
+      for (const d of days) if (d.dow === RULE_WEEKDAY[s.rule] && !roster[`${s.name}|${d.iso}`]) rows.push({ guide: s.name, day: d.iso, code: "DO", updated_at: new Date().toISOString() });
     }
     if (rows.length === 0) return;
     setBusy(true);
     const res = await supabase.from("guide_roster").upsert(rows);
     setBusy(false);
-    if (res.error) return setError(`Could not fill the Sundays: ${res.error.message}`);
+    if (res.error) return setError(`Could not fill the days off: ${res.error.message}`);
     setRoster((r) => ({ ...r, ...Object.fromEntries(rows.map((x) => [`${x.guide}|${x.day}`, "DO"])) }));
   }
 
@@ -270,16 +284,17 @@ export default function GuidesPage() {
     return t;
   };
 
-  // Schedule rules per person: "5+1" = at most five working days in a row, then a day off; "sunday" = off on every Sunday.
+  // Schedule rules per person: "5+1" = at most five working days in a row, then a day off; "sunday" / "friday" = off on every such weekday.
   const ruleIssues = useMemo(() => {
     const out = {}; // "name|iso" -> message
     for (const s of staff) {
       let run = 0;
       for (const d of days) {
         const c = roster[`${s.name}|${d.iso}`] || "";
-        if (s.rule === "sunday" && d.dow === 0) {
-          if (c && !NOT_WORKING.includes(c)) out[`${s.name}|${d.iso}`] = `Sunday should be off (it is ${c})`;
-          else if (!c && d.iso >= today) out[`${s.name}|${d.iso}`] = "Sunday has no DO yet";
+        if (RULE_WEEKDAY[s.rule] !== undefined && d.dow === RULE_WEEKDAY[s.rule]) {
+          const nm = RULE_DAYNAME[s.rule];
+          if (c && !NOT_WORKING.includes(c)) out[`${s.name}|${d.iso}`] = `${nm} should be off (it is ${c})`;
+          else if (!c && d.iso >= today && !holidays[d.iso]) out[`${s.name}|${d.iso}`] = `${nm} has no DO yet`;
         }
         if (s.rule === "5+1") {
           if (c && !NOT_WORKING.includes(c)) {
@@ -290,7 +305,7 @@ export default function GuidesPage() {
       }
     }
     return out;
-  }, [staff, roster, days, today]);
+  }, [staff, roster, days, today, holidays]);
 
   // Everything to look at in the check: per day, who is off, who is free, bookings without a guide or with an off guide.
   const dayCheck = (iso) => {
@@ -418,15 +433,15 @@ export default function GuidesPage() {
                 const cols = DEPT_COLS[dept] || [];
                 const padded = [0, 1, 2].map((i) => cols[i] || null);
                 const countCols = padded.map((c) => c || ["", ""]);
-                const sundayPeople = people.filter((p) => p.rule === "sunday");
+                const offDayPeople = people.filter((p) => RULE_WEEKDAY[p.rule] !== undefined);
                 return (
                   <React.Fragment key={dept}>
                     <tr>
                       <th className={`${cell} sticky left-0 z-10 min-w-[130px] bg-white px-2 text-left font-bold uppercase`}>
                         <div className="flex items-center justify-between gap-1">
                           <span>{dept}</span>
-                          {canEdit && sundayPeople.length > 0 && (
-                            <button type="button" disabled={busy} onClick={() => fillSundays(sundayPeople)} title="Put DO on every empty Sunday of this month" className="rounded border border-slate-300 px-1 text-[10px] font-semibold normal-case text-slate-600">Fill Sundays</button>
+                          {canEdit && offDayPeople.length > 0 && (
+                            <button type="button" disabled={busy} onClick={() => fillOffDays(offDayPeople.filter((p) => !p.locked || isGod))} title="Put DO on every empty Sunday / Friday of this month, by each person's rule" className="rounded border border-slate-300 px-1 text-[10px] font-semibold normal-case text-slate-600">Fill days off</button>
                           )}
                         </div>
                       </th>
@@ -448,17 +463,21 @@ export default function GuidesPage() {
                     {people.map((p) => {
                       const g = p.name;
                       const t = totals(g, cols);
-                      const options = (DEPT_CODES[dept] || DEPT_CODES.Guide).filter((x) => x !== "PH" || isManager);
+                      const lockedOff = Boolean(p.locked) && !isGod; // a locked person's days off can only be changed by the owner
+                      const options = (DEPT_CODES[dept] || DEPT_CODES.Guide).filter((x) => (x !== "PH" || isManager) && !(lockedOff && DAYOFF_CODES.includes(x)));
                       return (
                         <tr key={g}>
                           <td className={`${cell} sticky left-0 z-10 bg-white px-2 text-left font-semibold`}>
                             <div className="flex items-center justify-between gap-1">
-                              <span>{g}</span>
-                              {canEdit && (
+                              <span>{g}{p.locked && <span title="Days off can only be changed by the owner"> 🔒</span>}</span>
+                              {isGod && canEdit && (
+                                <button type="button" onClick={() => toggleLock(g)} title={p.locked ? "Unlock: others may change the days off again" : "Lock: only the owner can change the days off"} className="text-[10px] font-normal text-slate-500 hover:text-slate-900">{p.locked ? "Unlock" : "Lock"}</button>
+                              )}
+                              {canEdit && !lockedOff && (
                                 <button type="button" onClick={() => removeGuide(g)} aria-label={`Remove ${g}`} className="text-slate-400 hover:text-red-700">×</button>
                               )}
                             </div>
-                            {canEdit ? (
+                            {canEdit && !lockedOff ? (
                               <select value={p.rule} onChange={(e) => setRule(g, e.target.value)} aria-label={`Rule for ${g}`} className="w-full bg-transparent text-[10px] font-normal text-slate-500">
                                 {RULES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                               </select>
@@ -473,7 +492,7 @@ export default function GuidesPage() {
                             const warn = ruleIssues[`${g}|${d.iso}`];
                             const tip = [booked.length ? `${booked.length} booking(s): ${booked.map((b) => b.guest_names[0] || "-").join(", ")}` : "", warn || ""].filter(Boolean).join(" · ") || undefined;
                             const opts = c && !options.includes(c) ? [...options, c] : options;
-                            const locked = c === "PH" && !isManager; // PH is approved by a manager; only they can change it
+                            const locked = (c === "PH" && !isManager) || (lockedOff && DAYOFF_CODES.includes(c)); // PH is approved by a manager; the days off of a locked person only by the owner
                             return (
                               <td key={d.iso} title={tip} className={`${cell} relative ${CODE_CLS[c] || ""} ${clash ? "outline outline-2 -outline-offset-2 outline-red-600" : warn ? "outline outline-2 -outline-offset-2 outline-amber-500" : ""}`}>
                                 {canEdit && !locked ? (
@@ -534,7 +553,7 @@ export default function GuidesPage() {
           ● in a cell = the guide is named on a booking that day (hover for the guest). A red frame means that guide is marked off but is on a booking.
           A red number under Bookings means more bookings than guides who are free.
           When a guide is put on a booking, their cell fills in by itself: G if the booking says group, S if it includes snorkeling, otherwise T (a day off is never overwritten).
-          An amber frame with ! means the person's rule is broken that day (5 working days then a DO, or Sunday off), hover for the reason.
+          An amber frame with ! means the person's rule is broken that day (5 working days then a DO, or the Sunday / Friday off), hover for the reason. A 🔒 means only the owner can change that person's days off.
         </p>
         {monthHolidays.length > 0 && (
           <div className="rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-800">
