@@ -170,6 +170,54 @@ export function missingFields(b) {
   return out;
 }
 
+// ---- Double-booking check ----
+// The same guest on the same date in two live bookings is almost always a double booking. Names are compared
+// ignoring Mr./Ms./Mrs., punctuation, capitals and word order ("Noskov Aleksei" = "Mr. Aleksei Noskov").
+const NAME_TITLES = new Set(["mr", "mrs", "ms", "miss", "mstr", "mister", "dr", "madam", "mdm"]);
+const NAME_PLACEHOLDERS = new Set(["tba", "tbc", "tbd", "guest", "guests", "unknown", "noname", "name", "pax"]);
+
+export function nameKey(raw) {
+  const words = String(raw || "")
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ") // remarks like (TL) or (Mongolian Group)
+    .replace(/[^\p{L}\s]/gu, " ") // drops punctuation and numbers such as "1 Mrs ... 49" (list number and age)
+    .split(/\s+/)
+    .filter((w) => w && !NAME_TITLES.has(w));
+  if (words.length < 2) return ""; // a single word is too vague to call a duplicate
+  const key = [...words].sort().join(" ");
+  return NAME_PLACEHOLDERS.has(words.join("")) ? "" : key;
+}
+
+// Returns { byId, groups }: byId maps a booking id to the other bookings it clashes with (and the shared name),
+// groups lists each clash once, oldest date first. Cancelled bookings are ignored.
+export function duplicateGroups(bookings) {
+  const seen = new Map(); // date|nameKey -> [{ b, name }]
+  for (const b of bookings || []) {
+    if (b.status === "Cancelled") continue;
+    for (const n of b.guest_names || []) {
+      const k = nameKey(n);
+      if (!k) continue;
+      const id = `${b.activity_date}|${k}`;
+      const list = seen.get(id) || [];
+      if (!list.some((x) => x.b.id === b.id)) list.push({ b, name: String(n).trim() });
+      seen.set(id, list);
+    }
+  }
+  const byId = new Map();
+  const groups = [];
+  for (const [id, list] of seen) {
+    if (list.length < 2) continue;
+    groups.push({ date: id.split("|")[0], name: list[0].name, bookings: list.map((x) => x.b) });
+    for (const x of list) {
+      const arr = byId.get(x.b.id) || [];
+      for (const y of list) if (y.b.id !== x.b.id && !arr.some((z) => z.booking.id === y.b.id)) arr.push({ booking: y.b, name: x.name });
+      byId.set(x.b.id, arr);
+    }
+  }
+  groups.sort((a, z) => a.date.localeCompare(z.date));
+  return { byId, groups };
+}
+
 // Quote totals to prefill a booking from a confirmed quote in the cost simulator.
 export function bookingFromQuote(q) {
   const adults = Number(q.adults) || 0;

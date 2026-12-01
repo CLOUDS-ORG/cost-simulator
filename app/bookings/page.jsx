@@ -13,10 +13,12 @@ import {
   baliDate,
   boatTimesFromVendor,
   bookingFromQuote,
+  duplicateGroups,
   emptyBooking,
   fillInclusions,
   longDate,
   missingFields,
+  nameKey,
 } from "./lib";
 import ThemeToggle from "./ThemeToggle";
 import AppMenu from "./AppMenu";
@@ -193,6 +195,10 @@ export default function BookingsPage() {
     return out;
   }, [bookings, today, tomorrow]);
 
+  // Same guest name on the same date in two live bookings = probably a double booking.
+  const dupes = useMemo(() => duplicateGroups(bookings), [bookings]);
+  const dupeGroups = useMemo(() => dupes.groups.filter((g) => g.date >= today), [dupes, today]);
+
   const quotesShown = useMemo(() => {
     return quotes
       .filter((q) => {
@@ -313,6 +319,20 @@ export default function BookingsPage() {
       <div className="mx-auto w-full max-w-5xl p-4">
         {error && <div className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</div>}
 
+        {dupeGroups.length > 0 && (
+          <div className="mb-4 rounded-lg border-2 border-red-500 bg-red-50 p-3 text-sm text-red-800">
+            <p className="mb-1 font-bold">Possible double booking: please check ({dupeGroups.length})</p>
+            <ul className="list-disc pl-5">
+              {dupeGroups.map((g, i) => (
+                <li key={i}>
+                  <span className="font-semibold">{g.name}</span> on {longDate(g.date)}: {g.bookings.map((x) => `${x.agent || "no agent"} (${x.pax} pax)`).join(" and ")}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 text-xs">If it is the same trip booked twice, cancel one. If it is two different trips, you can ignore this.</p>
+          </div>
+        )}
+
         {alerts.length > 0 && (
           <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
             <p className="mb-1 font-semibold">Needs attention</p>
@@ -426,7 +446,7 @@ export default function BookingsPage() {
                 return (
                   <React.Fragment key={b.id}>
                     {heading && range === "all" && <h2 className="mt-3 text-sm font-bold uppercase tracking-wide text-slate-500">{heading}</h2>}
-                    <BookingCard b={b} today={today} tomorrow={tomorrow} onEdit={canEditB ? () => setEditing(b) : null} />
+                    <BookingCard b={b} today={today} tomorrow={tomorrow} dupWith={dupes.byId.get(b.id)} onEdit={canEditB ? () => setEditing(b) : null} />
                   </React.Fragment>
                 );
               })}
@@ -491,7 +511,7 @@ export default function BookingsPage() {
         )}
       </div>
 
-      {editing && <BookingForm initial={editing} suggestions={suggestions} options={options} catalog={catalog} quick={quickPackages} canPrice={canOpen(auth.profile, "accounting")} onSave={save} onClose={() => setEditing(null)} />}
+      {editing && <BookingForm initial={editing} allBookings={bookings} suggestions={suggestions} options={options} catalog={catalog} quick={quickPackages} canPrice={canOpen(auth.profile, "accounting")} onSave={save} onClose={() => setEditing(null)} />}
     </Shell>
   );
 }
@@ -526,12 +546,13 @@ function GuestNames({ names }) {
   );
 }
 
-function BookingCard({ b, today, tomorrow, onEdit }) {
+function BookingCard({ b, today, tomorrow, dupWith, onEdit }) {
   const miss = b.status === "Cancelled" ? [] : missingFields(b);
   const edge =
     b.status === "Cancelled" ? "border-l-slate-300 opacity-60" : b.activity_date === today ? "border-l-red-500" : b.activity_date === tomorrow ? "border-l-emerald-500" : "border-l-slate-200";
+  const isDupe = b.status !== "Cancelled" && dupWith && dupWith.length > 0;
   return (
-    <div className={`rounded-xl border border-slate-200 border-l-8 bg-white p-4 ${edge}`}>
+    <div className={`rounded-xl border border-l-8 bg-white p-4 ${isDupe ? "border-red-500 ring-2 ring-red-400 border-l-red-600" : `border-slate-200 ${edge}`}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="text-sm font-semibold text-slate-500">
@@ -554,6 +575,11 @@ function BookingCard({ b, today, tomorrow, onEdit }) {
       <p className="mt-1 text-sm text-slate-600">
         Hotel: {b.hotel || "-"} · Pick-up: {b.pickup_time || "-"} · Guide: {b.guide || "-"} · Driver: {b.driver || "-"}
       </p>
+      {isDupe && (
+        <p className="mt-2 rounded-lg bg-red-100 px-3 py-2 text-sm font-semibold text-red-700">
+          Possible double booking: {dupWith[0].name} is also in {dupWith.map((d) => `${d.booking.agent || "no agent"} (${d.booking.pax} pax)`).join(", ")} on the same date. Please check.
+        </p>
+      )}
       {miss.length > 0 && <p className="mt-2 text-xs font-semibold text-amber-700">Missing: {miss.join(", ")}</p>}
     </div>
   );
@@ -601,7 +627,7 @@ function NotIncluded({ label }) {
   );
 }
 
-function BookingForm({ initial, suggestions, options, catalog, quick, canPrice, onSave, onClose }) {
+function BookingForm({ initial, allBookings, suggestions, options, catalog, quick, canPrice, onSave, onClose }) {
   const [b, setB] = useState({
     ...initial,
     guest_names: initial.guest_names?.length ? initial.guest_names : [""],
@@ -630,6 +656,22 @@ function BookingForm({ initial, suggestions, options, catalog, quick, canPrice, 
     });
     return () => { live = false; };
   }, [canPrice, initial.id]);
+
+  // Warn while typing if one of these guests is already booked on this date.
+  const clashes = useMemo(() => {
+    if (b.status === "Cancelled") return [];
+    const mine = new Map(b.guest_names.map((n) => [nameKey(n), n.trim()]).filter(([k]) => k));
+    if (!mine.size) return [];
+    const out = [];
+    for (const o of allBookings || []) {
+      if (o.id === initial.id || o.status === "Cancelled" || o.activity_date !== b.activity_date) continue;
+      for (const n of o.guest_names || []) {
+        const k = nameKey(n);
+        if (k && mine.has(k)) out.push(`${mine.get(k)} is already in a booking from ${o.agent || "no agent"} (${o.pax} pax) on this date`);
+      }
+    }
+    return [...new Set(out)];
+  }, [b.guest_names, b.activity_date, b.status, allBookings, initial.id]);
 
   const setGuest = (i, v) => set({ guest_names: b.guest_names.map((n, idx) => (idx === i ? v : n)) });
 
@@ -748,6 +790,12 @@ function BookingForm({ initial, suggestions, options, catalog, quick, canPrice, 
             <button type="button" className="text-sm font-semibold text-teal-700" onClick={() => set({ guest_names: [...b.guest_names, ""] })}>
               + Add guest
             </button>
+            {clashes.length > 0 && (
+              <div className="mt-2 rounded-lg border-2 border-red-500 bg-red-50 p-3 text-sm font-semibold text-red-800">
+                Possible double booking
+                <ul className="mt-1 list-disc pl-5 font-normal">{clashes.map((c, i) => <li key={i}>{c}</li>)}</ul>
+              </div>
+            )}
           </div>
 
           <Choice label="Nationality *" required value={b.nationality} onChange={(v) => set({ nationality: v })} options={options.nationalities} placeholder="e.g. GERMANY" />
