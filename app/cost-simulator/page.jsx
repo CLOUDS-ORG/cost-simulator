@@ -669,6 +669,11 @@ export default function App() {
       window.location.replace("/portal");
   }, [currentUser]);
 
+  // Signed out (or never signed in): the login page is /login.
+  useEffect(() => {
+    if (authReady && supabaseConfigured && !currentUser) window.location.replace("/login");
+  }, [authReady, currentUser]);
+
   const isRealGodUser = currentUser?.role === "GOD";
   const isGodUser = effectiveUser?.role === "GOD";
   const isFreelanceSales = effectiveUser?.role === "Freelance Sales" || effectiveUser?.role === "Partner Agency / B2B Reseller";
