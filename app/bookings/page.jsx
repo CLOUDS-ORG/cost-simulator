@@ -23,6 +23,7 @@ import {
 import ThemeToggle from "./ThemeToggle";
 import AppMenu from "./AppMenu";
 import { canOpen } from "./sections";
+import { OFF_LABEL, guidesOff, loadRoster, matchGuideName, OFF, splitGuideNames } from "./guideRoster";
 import {
   KNOWN_BOAT_VENDORS,
   KNOWN_LUNCH_VENDORS,
@@ -173,6 +174,15 @@ export default function BookingsPage() {
       });
   }, [bookings, range, search, month, dateFilter, agentFilter, picFilter, guideFilter, today, tomorrow]);
 
+  // Guide schedule for the next 3 months (only if this account may read it): lets a booking warn when its guide is off.
+  const [roster, setRoster] = useState(null);
+  useEffect(() => {
+    if (!auth.profile || !canOpen(auth.profile, "guides")) return;
+    let live = true;
+    loadRoster(today, baliDate(92)).then((r) => { if (live) setRoster(r); });
+    return () => { live = false; };
+  }, [auth.profile, today]);
+
   // Problems worth fixing before the day: gaps tomorrow, and a guide on two bookings the same day.
   const alerts = useMemo(() => {
     const out = [];
@@ -180,6 +190,9 @@ export default function BookingsPage() {
     for (const b of live.filter((x) => x.activity_date === tomorrow)) {
       const miss = missingFields(b);
       if (miss.length) out.push(`Tomorrow, ${b.guest_names[0] || "no name"} (${b.agent || "no agent"}): missing ${miss.join(", ")}`);
+    }
+    for (const b of live.filter((x) => x.activity_date >= today)) {
+      for (const o of guidesOff(roster, b)) out.push(`${longDate(b.activity_date)}: guide ${o.g} is off (${o.code}) but is on ${b.guest_names[0] || "no name"} (${b.agent || "no agent"})`);
     }
     const seen = {};
     for (const b of live.filter((x) => x.activity_date >= today && x.guide)) {
@@ -193,7 +206,7 @@ export default function BookingsPage() {
       }
     }
     return out;
-  }, [bookings, today, tomorrow]);
+  }, [bookings, today, tomorrow, roster]);
 
   // Same guest name on the same date in two live bookings = probably a double booking.
   const dupes = useMemo(() => duplicateGroups(bookings), [bookings]);
@@ -446,7 +459,7 @@ export default function BookingsPage() {
                 return (
                   <React.Fragment key={b.id}>
                     {heading && range === "all" && <h2 className="mt-3 text-sm font-bold uppercase tracking-wide text-slate-500">{heading}</h2>}
-                    <BookingCard b={b} today={today} tomorrow={tomorrow} dupWith={dupes.byId.get(b.id)} onEdit={canEditB ? () => setEditing(b) : null} />
+                    <BookingCard b={b} today={today} tomorrow={tomorrow} dupWith={dupes.byId.get(b.id)} guideOff={guidesOff(roster, b)} onEdit={canEditB ? () => setEditing(b) : null} />
                   </React.Fragment>
                 );
               })}
@@ -546,7 +559,7 @@ function GuestNames({ names }) {
   );
 }
 
-function BookingCard({ b, today, tomorrow, dupWith, onEdit }) {
+function BookingCard({ b, today, tomorrow, dupWith, guideOff, onEdit }) {
   const miss = b.status === "Cancelled" ? [] : missingFields(b);
   const edge =
     b.status === "Cancelled" ? "border-l-slate-300 opacity-60" : b.activity_date === today ? "border-l-red-500" : b.activity_date === tomorrow ? "border-l-emerald-500" : "border-l-slate-200";
@@ -580,7 +593,69 @@ function BookingCard({ b, today, tomorrow, dupWith, onEdit }) {
           Possible double booking: {dupWith[0].name} is also in {dupWith.map((d) => `${d.booking.agent || "no agent"} (${d.booking.pax} pax)`).join(", ")} on the same date. Please check.
         </p>
       )}
+      {guideOff && guideOff.length > 0 && (
+        <p className="mt-2 rounded-lg bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-800">
+          Guide is off that day: {guideOff.map((o) => `${o.g} (${OFF_LABEL[o.code] || o.code})`).join(", ")}. Please pick another guide.
+        </p>
+      )}
       {miss.length > 0 && <p className="mt-2 text-xs font-semibold text-amber-700">Missing: {miss.join(", ")}</p>}
+    </div>
+  );
+}
+
+// Under the Guide field: who is off and who is free on the booking's date (from the Guide schedule), so the right guide
+// can be picked with one tap. Hidden for accounts that cannot read the Guide schedule.
+function GuideAvailability({ date, value, bookingId, allBookings, onPick }) {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    if (!date) return;
+    let live = true;
+    setData(null);
+    loadRoster(date, date).then((r) => { if (live) setData(r); });
+    return () => { live = false; };
+  }, [date]);
+  if (!data || data.guides.length === 0) return null;
+
+  const codeOf = (g) => data.codes[`${g}|${date}`] || "";
+  const off = data.guides.filter((g) => OFF.includes(codeOf(g)));
+  const free = data.guides.filter((g) => !OFF.includes(codeOf(g)));
+  const busy = {}; // guide -> bookings that day (not counting this one)
+  for (const o of allBookings || []) {
+    if (o.id === bookingId || o.status === "Cancelled" || o.activity_date !== date) continue;
+    for (const tok of splitGuideNames(o.guide)) {
+      const g = matchGuideName(data.guides, tok);
+      if (g) busy[g] = (busy[g] || 0) + 1;
+    }
+  }
+  const chosen = splitGuideNames(value).map((t) => matchGuideName(data.guides, t)).filter(Boolean);
+  const chosenOff = chosen.filter((g) => OFF.includes(codeOf(g)));
+  const add = (g) => {
+    const list = splitGuideNames(value);
+    if (list.some((t) => matchGuideName(data.guides, t) === g)) return;
+    onPick([...list, g].join(", "));
+  };
+
+  return (
+    <div className="mt-2 text-xs">
+      {chosenOff.length > 0 && (
+        <p className="mb-2 rounded-lg border-2 border-red-500 bg-red-50 p-2 text-sm font-semibold text-red-800">
+          {chosenOff.map((g) => `${g} (${OFF_LABEL[codeOf(g)] || codeOf(g)})`).join(", ")} is off on this date. Please pick another guide.
+        </p>
+      )}
+      <p className="mb-1 font-semibold text-slate-500">Free on this date (tap to add):</p>
+      <div className="flex flex-wrap gap-1">
+        {free.length === 0 && <span className="text-slate-500">nobody</span>}
+        {free.map((g) => (
+          <button key={g} type="button" onClick={() => add(g)} className="rounded-full bg-emerald-100 px-2 py-1 font-semibold text-emerald-800">
+            {g}{busy[g] ? ` · ${busy[g]} booking${busy[g] > 1 ? "s" : ""}` : ""}
+          </button>
+        ))}
+      </div>
+      {off.length > 0 && (
+        <p className="mt-2 text-amber-800">
+          <span className="font-semibold">Off: </span>{off.map((g) => `${g} (${codeOf(g)})`).join(", ")}
+        </p>
+      )}
     </div>
   );
 }
@@ -973,6 +1048,7 @@ function BookingForm({ initial, allBookings, suggestions, options, catalog, quic
               <label className={labelCls}>Guide</label>
               <input list="dl-guide" className={inputCls} value={b.guide} onChange={(e) => set({ guide: e.target.value })} />
               {dl("dl-guide", suggestions.guide)}
+              <GuideAvailability date={b.activity_date} value={b.guide} bookingId={initial.id} allBookings={allBookings} onPick={(v) => set({ guide: v })} />
             </div>
           )}
         </div>

@@ -217,6 +217,13 @@ export default function GuidesPage() {
     );
 
   const check = dayCheck(checkDate);
+  const goDay = (delta) => {
+    const d = new Date(`${checkDate}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + delta);
+    const iso = d.toISOString().slice(0, 10);
+    setCheckDate(iso);
+    setMonth(iso.slice(0, 7));
+  };
   const cell = "border border-slate-200 px-0.5 py-1 text-center text-xs";
 
   return (
@@ -386,6 +393,24 @@ export default function GuidesPage() {
             <section className="rounded-xl border border-slate-200 bg-white p-4">
               <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-slate-500">Check a day</h2>
               <div className="mb-3 flex flex-wrap items-center gap-2">
+                <button type="button" aria-label="Previous day" onClick={() => goDay(-1)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700">←</button>
+                <select
+                  aria-label="Pick a day"
+                  value={checkDate.slice(0, 7) === month ? checkDate : ""}
+                  onChange={(e) => e.target.value && setCheckDate(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"
+                >
+                  {checkDate.slice(0, 7) !== month && <option value="">Pick a day…</option>}
+                  {days.map((d) => {
+                    const c = dayCheck(d.iso);
+                    return (
+                      <option key={d.iso} value={d.iso}>
+                        {WEEKDAY[d.dow]} {d.n}{d.iso === today ? " (today)" : ""} · {c.off.length} off · {c.free.length} free
+                      </option>
+                    );
+                  })}
+                </select>
+                <button type="button" aria-label="Next day" onClick={() => goDay(1)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700">→</button>
                 <input type="date" value={checkDate} onChange={(e) => { setCheckDate(e.target.value); if (e.target.value) setMonth(e.target.value.slice(0, 7)); }} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
                 <button type="button" onClick={() => { setCheckDate(today); setMonth(today.slice(0, 7)); }} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700">Today</button>
                 <button type="button" onClick={() => { const t = baliDate(1); setCheckDate(t); setMonth(t.slice(0, 7)); }} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700">Tomorrow</button>
@@ -393,8 +418,30 @@ export default function GuidesPage() {
               <p className="mb-2 text-sm font-semibold">{longDate(checkDate)}</p>
               {checkDate.slice(0, 7) !== month ? null : (
                 <ul className="space-y-2 text-sm">
-                  <li><span className="font-semibold">Day off: </span>{check.off.length ? check.off.map((g) => `${g} (${codeOf(g, checkDate)})`).join(", ") : "nobody"}</li>
-                  <li><span className="font-semibold">Free: </span>{check.free.length ? check.free.map((g) => `${g}${codeOf(g, checkDate) ? ` (${codeOf(g, checkDate)})` : ""}`).join(", ") : "nobody"}</li>
+                  <li>
+                    <p className="mb-1 font-semibold text-amber-800">Day off / leave ({check.off.length})</p>
+                    <div className="flex flex-wrap gap-1">
+                      {check.off.length === 0 && <span className="text-slate-500">nobody</span>}
+                      {check.off.map((g) => (
+                        <span key={g} className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">{g} · {codeOf(g, checkDate)}</span>
+                      ))}
+                    </div>
+                  </li>
+                  <li>
+                    <p className="mb-1 font-semibold text-emerald-800">Free ({check.free.length})</p>
+                    <div className="flex flex-wrap gap-1">
+                      {check.free.length === 0 && <span className="text-slate-500">nobody</span>}
+                      {check.free.map((g) => {
+                        const n = (bookedBy.m[`${g}|${checkDate}`] || []).length;
+                        const c = codeOf(g, checkDate);
+                        return (
+                          <span key={g} className="rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-800">
+                            {g}{c ? ` · ${c}` : ""}{n ? ` · ${n} booking${n > 1 ? "s" : ""}` : ""}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </li>
                   <li><span className="font-semibold">Bookings: </span>{check.dayBookings.length}</li>
                   {check.noGuide.length > 0 && (
                     <li className="rounded-lg bg-red-50 p-2 text-red-800">
