@@ -495,15 +495,15 @@ export default function GuidesPage() {
                   {problems.map((p) => (
                     <li key={p.iso} className="py-2">
                       <button type="button" onClick={() => setCheckDate(p.iso)} className="font-semibold text-teal-800">{longDate(p.iso).replace(/, \d{4}$/, "")}</button>
-                      {p.noGuide.length > 0 && (
-                        <p className="text-red-800">
-                          No guide: {p.noGuide.map((b, i) => <React.Fragment key={b.id}>{i > 0 && ", "}<BookingLink b={b} /></React.Fragment>)}
-                        </p>
-                      )}
-                      {p.clash.length > 0 && (
-                        <p className="text-red-800">
-                          Guide off: {p.clash.map((c, i) => <React.Fragment key={`${c.b.id}-${i}`}>{i > 0 && ", "}{c.g} ({c.code}) on <BookingLink b={c.b} /></React.Fragment>)}
-                        </p>
+                      {(p.noGuide.length > 0 || p.clash.length > 0) && (
+                        <ul className="mt-1 space-y-2 rounded-lg bg-red-50 p-2 text-red-800">
+                          {p.noGuide.map((b) => (
+                            <FixRow key={b.id} b={b} note="no guide" free={p.free} bookedBy={bookedBy.m} date={p.iso} canAssign={canAssign} busy={busy} onAssign={assignGuide} />
+                          ))}
+                          {p.clash.map((c, i) => (
+                            <FixRow key={`${c.b.id}-${i}`} b={c.b} note={`${c.g} is off (${c.code})`} free={p.free} bookedBy={bookedBy.m} date={p.iso} canAssign={canAssign} busy={busy} onAssign={assignGuide} />
+                          ))}
+                        </ul>
                       )}
                     </li>
                   ))}
