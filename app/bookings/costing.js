@@ -126,6 +126,23 @@ export function lunchMenusFor(restaurant, catalog) {
   return live.length ? live : FALLBACK_LUNCH_MENUS.filter((n) => n.toLowerCase().includes(key[1]));
 }
 
+// Vendor names the cost recognises. The Vendor lists page uses these to show which names are priced and which are not.
+export const boatVendorOf = (text) => BOAT_VENDORS.find(([k]) => (text || "").toLowerCase().includes(k))?.[1] || null;
+export const snorkelVendorOf = (text) => {
+  const t = (text || "").toLowerCase();
+  return /wonderland/.test(t) ? "Wonderland" : /elite/.test(t) ? "Elite" : /ocean/.test(t) ? "Ocean" : null;
+};
+export const lunchVendorKnown = (text) => {
+  const t = (text || "").replace(/\s*\(.*?\)\s*/g, " ").toLowerCase();
+  return LUNCH_KEYS.some(([k]) => t.includes(k));
+};
+export const KNOWN_BOAT_VENDORS = BOAT_VENDORS.map((v) => v[1]);
+export const KNOWN_LUNCH_VENDORS = ["TA Restaurant", "Arjuna", "Maruti", "Sorent", "Khamara", "Funtasea", "Angle (or Angel)", "Amok", "Amerta", "Aura", "D'MM"];
+export const KNOWN_SNORKEL_VENDORS = ["Wonderland", "Elite", "Ocean"];
+// Inclusion lines the cost turns into a price (everything else is only printed on the passenger list).
+export const inclusionKnown = (name) =>
+  /private guide|guide from abs|retribution|snack box|whole coconut|glass coconut|w[e]?llcome drink|welcome drink|hotel return transfer|driver bali|english speaking driver|private snorkeling|sharing snorkeling/i.test(name || "");
+
 const cleanVendor = (s) => (s || "").replace(/\s*\(.*?\)\s*/g, " ").replace(/\s+/g, " ").trim();
 
 /**
@@ -190,7 +207,7 @@ export function costBooking(b, catalog, areaMap = {}, overrides = {}) {
       add("Snorkeling", "Sharing snorkeling", hit("dive", findItem(catalog, "dive", (n) => n === "sharing snorkeling")));
     } else {
       const vtext = `${b.snorkeling_vendor || ""} ${incl}`.toLowerCase();
-      const vendor = /wonderland/.test(vtext) ? "Wonderland" : /elite/.test(vtext) ? "Elite" : /ocean/.test(vtext) ? "Ocean" : null;
+      const vendor = snorkelVendorOf(vtext);
       const m = /(\d)\s*places?/i.exec(b.package || "");
       const places = m ? Number(m[1]) : 4;
       const v = vendor || "Ocean";
@@ -239,9 +256,9 @@ export function costBooking(b, catalog, areaMap = {}, overrides = {}) {
     const g = (b.guide || "").trim();
     if (!/^guide agent$/i.test(g)) {
       const count = g ? g.split(",").filter((x) => x.trim()).length : 1;
+      // A guide that is not typed yet (or not registered in the guide schedule) is normal: 1 guide day is counted, no warning.
       add("Guide", g ? `Guide ${g}` : "Guide (not assigned yet)", hit("inclusion", findItem(catalog, "inclusion", (n) => n.startsWith("guide fee day"))), {
         qty: count,
-        guess: !g,
         note: "No \"Guide Fee Day\" in the catalog",
       });
     }

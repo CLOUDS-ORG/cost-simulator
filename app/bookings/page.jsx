@@ -21,7 +21,16 @@ import {
 import ThemeToggle from "./ThemeToggle";
 import AppMenu from "./AppMenu";
 import { canOpen } from "./sections";
-import { lunchMenusFor } from "./costing";
+import {
+  KNOWN_BOAT_VENDORS,
+  KNOWN_LUNCH_VENDORS,
+  KNOWN_SNORKEL_VENDORS,
+  boatVendorOf,
+  inclusionKnown,
+  lunchMenusFor,
+  lunchVendorKnown,
+  snorkelVendorOf,
+} from "./costing";
 
 const idr = (n) => "Rp" + Math.round(n || 0).toLocaleString("id-ID");
 
@@ -944,6 +953,47 @@ const LIST_LABELS = {
 
 // Add, rename and delete the dropdown choices used by the booking form.
 // Changing a list never changes existing bookings (they keep the text they were saved with).
+// How to write the names in each list so the cost (Accounting, Dashboard) and the contract rates can find them.
+const LIST_HELP = {
+  agents: {
+    rule: "Write the agent exactly as in Contract rates (capital letters do not matter, spelling does). A different spelling means that agent gets no contract-rate price.",
+    example: "PEGASUS · Bhara Bali Tour · JIVAN TOUR · JTB Indonesia",
+  },
+  tourPackages: {
+    rule: "Use the same package names as in Contract rates. The island car is found from the words West Tour / Exotic, East Tour or Combination. Snorkeling needs the word Snorkeling, and the number of places (for example 4 Places) sets the snorkeling price.",
+    example: "West Tour · East Tour · Combination · Exotic 4 Places · Snorkeling Only 3 Places",
+  },
+  boatVendors: {
+    rule: `Going time, a dash, return time, then the vendor in capitals: H.MM-H.MM VENDOR. The vendor must be one the cost knows (${KNOWN_BOAT_VENDORS.join(", ")}). The two times fill the Sanur and Panida boat times by themselves. For a one-way trip type only one time. The Cost simulator catalog needs a "<Vendor> Return Ticket" (or One Way Ticket) to give a price.`,
+    example: "7.30-16.30 SANJAYA · 9.00-16.30 ARJUNA · 10.30 ARJUNA (PENIDA - BALI)",
+  },
+  transportVendors: {
+    rule: "Free text (the driver or transport company). It is printed on the passenger list. A booking with Own transport gets no Bali transfer cost.",
+    example: "Pasek · Kadek · Wayan Lugage",
+  },
+  inclusions: {
+    rule: "These are the tick boxes of the Inclusion field. Only the lines marked \"priced\" create a cost (guide, retribution, snack box, coconut, welcome drink, hotel transfer, snorkeling). Other lines are only printed on the passenger list.",
+    example: "Private Guide · Retribution Island · Snack Box + Mineral Water · Whole Coconut · Driver Bali",
+  },
+  snorkelingVendors: {
+    rule: `The name must contain ${KNOWN_SNORKEL_VENDORS.join(", ")} to be priced (the catalog item is "<Vendor> <N> Place", for example "Ocean 4 Place"). Another name is priced as Ocean and shown as a guess.`,
+    example: "Ocean Rider Snorkeling · Elite Snorkeling · Wonderland Snorkeling",
+  },
+  lunchVendors: {
+    rule: `The name must contain one of: ${KNOWN_LUNCH_VENDORS.join(", ")}. Text in brackets is ignored, so you can add "(Booked by ABS)". Menus and prices come from the Restaurant list of the Cost simulator catalog.`,
+    example: "TA Restaurant · Arjuna Beach Club · AMOK SUNSET · ORCA BC (Booked by ABS)",
+  },
+};
+
+// true = the cost can price this name, false = it cannot, null = nothing to check for this list.
+function listCheck(cat, value) {
+  if (cat === "boatVendors") return Boolean(boatVendorOf(value));
+  if (cat === "snorkelingVendors") return Boolean(snorkelVendorOf(value));
+  if (cat === "lunchVendors") return lunchVendorKnown(value);
+  if (cat === "inclusions") return inclusionKnown(value) ? true : null;
+  return null;
+}
+
 function ListsManager({ rows, error, onChanged }) {
   const [cat, setCat] = useState("agents");
   const [newValue, setNewValue] = useState("");
@@ -990,6 +1040,14 @@ function ListsManager({ rows, error, onChanged }) {
         ))}
       </div>
 
+      {LIST_HELP[cat] && (
+        <div className="mb-3 rounded-lg border border-teal-200 bg-teal-50 p-3 text-sm text-slate-800">
+          <p className="font-semibold text-teal-800">How to write the names in this list</p>
+          <p className="mt-1">{LIST_HELP[cat].rule}</p>
+          <p className="mt-1 text-xs text-slate-600">Examples: {LIST_HELP[cat].example}</p>
+        </div>
+      )}
+
       <form onSubmit={add} className="mb-3 flex gap-2">
         <input className={inputCls} placeholder={`Add to ${LIST_LABELS[cat]}…`} value={newValue} onChange={(e) => setNewValue(e.target.value)} />
         <button className="rounded-lg bg-teal-700 px-4 py-2 font-semibold text-white">Add</button>
@@ -1007,6 +1065,13 @@ function ListsManager({ rows, error, onChanged }) {
                 else e.target.value = r.value;
               }}
             />
+            {(() => {
+              const ok = listCheck(cat, r.value);
+              if (ok === null) return null;
+              return ok
+                ? <span className="self-center whitespace-nowrap rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800" title="The cost knows this name">priced</span>
+                : <span className="self-center whitespace-nowrap rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800" title="The cost does not know this name, so it cannot be priced. See the rule above.">not priced</span>;
+            })()}
             <button
               type="button"
               className="rounded-lg border border-slate-300 px-3 text-slate-600"
