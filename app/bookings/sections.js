@@ -1,4 +1,4 @@
-import { UserCheck, CalendarDays, FileText, ListChecks, Calculator, Compass, LayoutDashboard, ShieldCheck, Tags } from "lucide-react";
+import { UserCheck, CalendarDays, FileText, ListChecks, Calculator, Compass, LayoutDashboard, ShieldCheck, Tags, Plane } from "lucide-react";
 
 // What each account may do in the bookings app. profiles.section_access = null means "the role's defaults";
 // a list means exactly those permissions. Mirrors has_section() in supabase/booking-permissions.sql.
@@ -52,8 +52,13 @@ export function defaultPermissions(p) {
   return PERMISSIONS.map((x) => x.key).filter((k) => roleDefault(p, k));
 }
 
+// Izin / Cuti is for every staff account (not for outside sales or partner agencies). What each person sees is
+// decided by the database: their own leave only, managers see everyone.
+const LEAVE_EXCLUDED_ROLES = ["Freelance Sales", "Partner Agency / B2B Reseller"];
+
 export function canOpen(profile, key) {
   if (!profile) return false;
+  if (key === "leave") return !LEAVE_EXCLUDED_ROLES.includes(profile.role);
   if (profile.role === "GOD") return true;
   if (key === "accounts") return false;
   if (profile.role === GUIDE_ROLE) return GUIDE_PERMS.includes(key);
@@ -70,6 +75,7 @@ export function sectionsFor(profile) {
   if (canOpen(profile, "bookings") && canOpen(profile, "quotes")) out.push({ key: "quotes", href: "/bookings?tab=quotes", title: "Quotes", desc: "Quotes from the Cost simulator and whether they are confirmed. Turn a quote into a booking.", Icon: FileText });
   if (canOpen(profile, "bookings") && canOpen(profile, "lists")) out.push({ key: "lists", href: "/bookings?tab=lists", title: "Vendor lists", desc: "Dropdown lists used in the booking form: agents, boats, drivers, lunch and more.", Icon: ListChecks });
   if (canOpen(profile, "guides")) out.push({ key: "guides", href: "/guides", title: "Guide schedule", desc: "Who works, who is off and which bookings still need a guide, like the Schedule sheet.", Icon: UserCheck });
+  if (canOpen(profile, "leave")) out.push({ key: "leave", href: "/leave", title: "Izin / Cuti", desc: "Your yearly leave (12 days), request leave and print the leave form.", Icon: Plane });
   if (canOpen(profile, "accounting")) out.push({ key: "accounting", href: "/bookings/accounting", title: "Accounting", desc: "Cost and sale price of every booking, hotel areas, CSV for Google Sheets.", Icon: Calculator });
   if (canOpen(profile, "accounting")) out.push({ key: "rates", href: "/bookings/rates", title: "Contract rates", desc: "Master data of the agent contract rates (CR). Update rates; bookings without a price use them.", Icon: Tags });
   if (canOpen(profile, "accounts")) out.push({ key: "accounts", href: "/accounts", title: "Accounts & permissions", desc: "See every account, add people, change roles and decide who can open what.", Icon: ShieldCheck });
