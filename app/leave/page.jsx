@@ -143,7 +143,7 @@ export default function LeavePage() {
     setBusy(false);
     if (err) return setError(err.message);
     setNotice({ id: data.id, text: `${form.kind} for ${emp.name} saved (${idDate(row.start_date)}${row.end_date !== row.start_date ? ` - ${idDate(row.end_date)}` : ""}, ${days} day${days > 1 ? "s" : ""}).` });
-    setForm((f) => ({ ...f, reason: "", perihal: "" }));
+    setForm((f) => ({ ...f, reason: "", perihal: "", days: 1, start: baliDate(1), end: baliDate(1) }));
     load();
   };
 
