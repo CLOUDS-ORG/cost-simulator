@@ -100,10 +100,12 @@ export default function LeaveFormPage() {
 
       <section className="lf-page">
         <header className="lf-head">
-          <img src="/abs-logo.png" alt="Alam Bali Santhi" className="lf-logo" />
-          <div className="lf-name">{f.company}</div>
-          <div className="lf-addr">{f.address}</div>
-          <div className="lf-addr">{f.contact}</div>
+          <img src="/abs-logo-flower.png" alt="Alam Bali Santhi" className="lf-logo" />
+          <div className="lf-co">
+            <div className="lf-name">{f.company}</div>
+            <div className="lf-addr">{f.address}</div>
+            <div className="lf-addr">{f.contact}</div>
+          </div>
         </header>
         <div className="lf-bar" />
         <h1 className="lf-title">FORMULIR CUTI / IZIN KARYAWAN</h1>
@@ -166,10 +168,11 @@ const css = `
   .lf-toolbar { max-width: 794px; margin: 0 auto 12px; padding: 12px; background: #fff; border-radius: 10px; font-family: Arial, sans-serif; font-size: 14px; }
   .lf-toolbar button { background: #0f766e; color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; font-weight: 700; font-size: 15px; cursor: pointer; }
   .lf-page { position: relative; width: 794px; min-height: 1123px; margin: 0 auto 16px; background: #fff; box-sizing: border-box; padding: 40px 76px 60px; font-family: ${F}; font-size: 16px; line-height: 1.45; }
-  .lf-head { text-align: center; font-family: Arial, Helvetica, sans-serif; }
-  .lf-logo { display: block; width: 300px; margin: 0 auto 2px; }
-  .lf-name { font-size: 15px; font-weight: 700; }
-  .lf-addr { font-size: 11.5px; }
+  .lf-head { display: flex; align-items: center; gap: 24px; font-family: Arial, Helvetica, sans-serif; }
+  .lf-logo { display: block; height: 104px; width: auto; flex: none; margin-left: 6px; }
+  .lf-co { flex: 1; text-align: center; }
+  .lf-name { font-size: 26px; font-weight: 700; text-align: left; margin-bottom: 10px; }
+  .lf-addr { font-size: 11.5px; line-height: 1.5; }
   .lf-bar { height: 7px; background: #ffc000; margin: 14px -76px 16px; }
   .lf-bar-bottom { position: absolute; left: 0; right: 0; bottom: 26px; margin: 0; }
   .lf-title { text-align: center; font-size: 21px; font-weight: 700; text-decoration: underline; margin: 6px 0 24px; }
