@@ -495,8 +495,16 @@ export default function GuidesPage() {
                   {problems.map((p) => (
                     <li key={p.iso} className="py-2">
                       <button type="button" onClick={() => setCheckDate(p.iso)} className="font-semibold text-teal-800">{longDate(p.iso).replace(/, \d{4}$/, "")}</button>
-                      {p.noGuide.length > 0 && <p className="text-red-800">No guide: {p.noGuide.map((b) => b.guest_names[0] || "-").join(", ")}</p>}
-                      {p.clash.length > 0 && <p className="text-red-800">Guide off: {p.clash.map((c) => `${c.g} (${c.code})`).join(", ")}</p>}
+                      {p.noGuide.length > 0 && (
+                        <p className="text-red-800">
+                          No guide: {p.noGuide.map((b, i) => <React.Fragment key={b.id}>{i > 0 && ", "}<BookingLink b={b} /></React.Fragment>)}
+                        </p>
+                      )}
+                      {p.clash.length > 0 && (
+                        <p className="text-red-800">
+                          Guide off: {p.clash.map((c, i) => <React.Fragment key={`${c.b.id}-${i}`}>{i > 0 && ", "}{c.g} ({c.code}) on <BookingLink b={c.b} /></React.Fragment>)}
+                        </p>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -512,12 +520,21 @@ export default function GuidesPage() {
   );
 }
 
+// Opens the booking in the Bookings page, straight in its edit form (for accounts that may edit it).
+function BookingLink({ b }) {
+  return (
+    <a href={`/bookings?edit=${b.id}`} target="_blank" rel="noreferrer" className="font-semibold underline decoration-dotted underline-offset-2" title="Open this booking">
+      {b.guest_names[0] || "no name"}
+    </a>
+  );
+}
+
 // One highlighted booking in "Check a day" with a dropdown of the free guides to put on it.
 function FixRow({ b, note, free, bookedBy, date, canAssign, busy, onAssign }) {
   return (
     <li className="flex flex-wrap items-center justify-between gap-2">
       <span>
-        {b.guest_names[0] || "-"} ({b.pax} pax{b.agent ? ` · ${b.agent}` : ""}){note ? ` · ${note}` : ""}
+        <BookingLink b={b} /> ({b.pax} pax{b.agent ? ` · ${b.agent}` : ""}){note ? ` · ${note}` : ""}
       </span>
       {canAssign && (
         <select
