@@ -15,9 +15,9 @@ export default function PortalPage() {
     (async () => {
       const { data } = await supabase.auth.getSession();
       const uid = data?.session?.user?.id;
-      if (!uid) return setAuth({ state: "loggedout", profile: null });
+      if (!uid) return window.location.replace("/login");
       const { data: p } = await supabase.from("profiles").select("*").eq("id", uid).maybeSingle();
-      if (!p || p.status !== "Approved") return setAuth({ state: "loggedout", profile: null });
+      if (!p || p.status !== "Approved") return window.location.replace("/login");
       setAuth({ state: "ok", profile: p });
     })();
   }, []);

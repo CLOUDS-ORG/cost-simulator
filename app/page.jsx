@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-// The bare address opens the home page; the login page is /login and the Cost simulator is at /cost-simulator.
+// The bare address opens the login page. Someone who is already signed in is sent on to the home page (/portal) by the login page itself.
 export default function Home() {
-  redirect("/portal");
+  redirect("/login");
 }
