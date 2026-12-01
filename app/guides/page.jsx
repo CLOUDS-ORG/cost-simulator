@@ -57,10 +57,12 @@ export default function GuidesPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const canEdit = auth.profile ? canOpen(auth.profile, "guides_edit") : false;
+  const [viewAs, setViewAs] = useState(""); // GOD only: look at the page the way this guide sees it
+  const canEdit = auth.profile ? canOpen(auth.profile, "guides_edit") && !viewAs : false;
   const canAssign = auth.profile ? canOpen(auth.profile, "booking_edit") && auth.profile.role !== GUIDE_ROLE : false;
   // A guide account only gets its own row and its own bookings (the database filters them; the day check is hidden).
   const isGuide = auth.profile?.role === GUIDE_ROLE;
+  const asGuide = isGuide || Boolean(viewAs); // shows the guide's own view
   const days = useMemo(() => monthDays(month), [month]);
   const monthName = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
@@ -112,6 +114,9 @@ export default function GuidesPage() {
   }, [guides]);
 
   const live = useMemo(() => bookings.filter((b) => b.status !== "Cancelled"), [bookings]);
+  // What is shown in the table and in "My bookings": everything, or only the guide being viewed as.
+  const shownGuides = viewAs ? guides.filter((g) => g === viewAs) : guides;
+  const liveShown = viewAs ? live.filter((b) => splitNames(b.guide).some((t) => matchGuide(t) === viewAs)) : live;
   const needsGuide = (b) => !(b.not_included || []).includes("guide"); // "No guide needed" bookings are never flagged
   const bookedBy = useMemo(() => {
     const m = {}; // "guide|iso" -> bookings
@@ -279,10 +284,26 @@ export default function GuidesPage() {
           </div>
         )}
 
+        {viewAs && (
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            <span>Viewing as <span className="font-semibold">{viewAs}</span>: this is what that guide sees (own row and own bookings, no editing).</span>
+            <button type="button" onClick={() => setViewAs("")} className="font-semibold">Back to master view</button>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => setMonth(shiftMonth(month, -1))} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700">← Previous</button>
           <button type="button" onClick={() => setMonth(today.slice(0, 7))} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700">This month</button>
           <button type="button" onClick={() => setMonth(shiftMonth(month, 1))} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700">Next →</button>
+          {auth.profile.role === "GOD" && guides.length > 0 && (
+            <label className="ml-2 flex items-center gap-1 text-sm font-semibold text-slate-700">
+              View as guide
+              <select value={viewAs} onChange={(e) => setViewAs(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm font-semibold">
+                <option value="">Everyone (master view)</option>
+                {guides.map((g) => <option key={g} value={g}>{g}</option>)}
+              </select>
+            </label>
+          )}
           <span className="ml-2 text-xs text-slate-500">
             {CODES.map((c) => (
               <span key={c.code} className={`mr-1 inline-block rounded px-1.5 py-0.5 font-semibold ${c.cls}`}>{c.code} {c.label}</span>
@@ -309,7 +330,7 @@ export default function GuidesPage() {
               </tr>
             </thead>
             <tbody>
-              {guides.map((g) => {
+              {shownGuides.map((g) => {
                 const t = totals(g);
                 return (
                   <tr key={g}>
@@ -353,21 +374,21 @@ export default function GuidesPage() {
                   </tr>
                 );
               })}
-              {guides.length === 0 && (
+              {shownGuides.length === 0 && (
                 <tr><td colSpan={days.length + 6} className="p-4 text-center text-sm text-slate-500">No guides yet.</td></tr>
               )}
               <tr className="bg-slate-50 font-semibold">
                 <td className={`${cell} sticky left-0 z-10 bg-slate-50 px-2 text-left`}>Guides free</td>
-                {days.map((d) => <td key={d.iso} className={cell}>{guides.filter((g) => !OFF.includes(codeOf(g, d.iso))).length}</td>)}
+                {days.map((d) => <td key={d.iso} className={cell}>{shownGuides.filter((g) => !OFF.includes(codeOf(g, d.iso))).length}</td>)}
                 <td colSpan={5} className={cell} />
               </tr>
               {bookingsOk && (
                 <tr className="bg-slate-50 font-semibold">
                   <td className={`${cell} sticky left-0 z-10 bg-slate-50 px-2 text-left`}>Bookings</td>
                   {days.map((d) => {
-                    const n = live.filter((b) => b.activity_date === d.iso).length;
-                    const free = guides.filter((g) => !OFF.includes(codeOf(g, d.iso))).length;
-                    return <td key={d.iso} className={`${cell} ${n > free && guides.length ? "bg-red-100 text-red-800" : ""}`}>{n || "·"}</td>;
+                    const n = liveShown.filter((b) => b.activity_date === d.iso).length;
+                    const free = shownGuides.filter((g) => !OFF.includes(codeOf(g, d.iso))).length;
+                    return <td key={d.iso} className={`${cell} ${n > free && shownGuides.length ? "bg-red-100 text-red-800" : ""}`}>{n || "·"}</td>;
                   })}
                   <td colSpan={5} className={cell} />
                 </tr>
@@ -403,14 +424,14 @@ export default function GuidesPage() {
           </div>
         )}
 
-        {isGuide && bookingsOk && (
+        {asGuide && bookingsOk && (
           <section className="rounded-xl border border-slate-200 bg-white p-4">
-            <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-slate-500">My bookings in {monthName}</h2>
-            {live.length === 0 ? (
+            <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-slate-500">{viewAs ? `${viewAs}'s bookings` : "My bookings"} in {monthName}</h2>
+            {liveShown.length === 0 ? (
               <p className="text-sm text-slate-500">No booking is set for you this month.</p>
             ) : (
               <ul className="space-y-1 text-sm text-slate-800">
-                {live.map((b) => (
+                {liveShown.map((b) => (
                   <li key={b.id}>
                     <span className="font-semibold">{longDate(b.activity_date)}</span> · {b.guest_names[0] || "-"} · {b.pax} pax · {b.package}
                   </li>
@@ -420,7 +441,7 @@ export default function GuidesPage() {
           </section>
         )}
 
-        {!isGuide && bookingsOk && (
+        {!asGuide && bookingsOk && (
           <div className="grid gap-4 lg:grid-cols-2">
             <section className="rounded-xl border border-slate-200 bg-white p-4">
               <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-slate-500">Check a day</h2>
