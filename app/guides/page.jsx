@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { supabase, supabaseConfigured } from "../lib/supabase";
-import { baliDate, longDate } from "../bookings/lib";
+import { baliDate, dropInclusions, longDate } from "../bookings/lib";
 import { canOpen, GUIDE_ROLE } from "../bookings/sections";
 import ThemeToggle from "../bookings/ThemeToggle";
 import AppMenu from "../bookings/AppMenu";
@@ -23,6 +23,7 @@ const CODES = [
   { code: "PH", label: "Public holiday", cls: "bg-teal-100 text-teal-800" },
 ];
 const CODE_CLS = Object.fromEntries(CODES.map((c) => [c.code, c.cls]));
+const NO_GUIDE = "__none";
 const OFF = ["DO", "DO REQ", "DC", "CT"];
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -89,7 +90,7 @@ export default function GuidesPage() {
       setRoster(Object.fromEntries((r.data || []).map((x) => [`${x.guide}|${x.day}`, x.code])));
       const b = await supabase
         .from("bookings")
-        .select("id,activity_date,guest_names,guide,status,pax,package,agent")
+        .select("id,activity_date,guest_names,guide,status,pax,package,agent,not_included,inclusions")
         .gte("activity_date", first)
         .lte("activity_date", last)
         .order("activity_date");
@@ -111,6 +112,7 @@ export default function GuidesPage() {
   }, [guides]);
 
   const live = useMemo(() => bookings.filter((b) => b.status !== "Cancelled"), [bookings]);
+  const needsGuide = (b) => !(b.not_included || []).includes("guide"); // "No guide needed" bookings are never flagged
   const bookedBy = useMemo(() => {
     const m = {}; // "guide|iso" -> bookings
     const unknown = new Set();
@@ -159,6 +161,20 @@ export default function GuidesPage() {
   // Quick fix from "Check a day": put a free guide on a booking. For a booking whose guide is off, the off guide is replaced.
   async function assignGuide(b, name) {
     if (!name) return;
+    if (name === NO_GUIDE) {
+      // Same as ticking "Guide" under "not included" in the booking form: no guide, no guide cost, no guide line on the passenger list.
+      const patch = {
+        guide: "",
+        not_included: [...new Set([...(b.not_included || []), "guide"])],
+        inclusions: dropInclusions(b.inclusions, ["guide"]),
+      };
+      setBusy(true);
+      const r = await supabase.from("bookings").update(patch).eq("id", b.id);
+      setBusy(false);
+      if (r.error) return setError(`Could not save: ${r.error.message}`);
+      setBookings((all) => all.map((x) => (x.id === b.id ? { ...x, ...patch } : x)));
+      return;
+    }
     const keep = splitNames(b.guide).filter((t) => {
       const g = matchGuide(t);
       return !(g && OFF.includes(codeOf(g, b.activity_date)));
@@ -189,7 +205,7 @@ export default function GuidesPage() {
     const dayBookings = live.filter((b) => b.activity_date === iso);
     const off = guides.filter((g) => OFF.includes(codeOf(g, iso)));
     const free = guides.filter((g) => !OFF.includes(codeOf(g, iso)));
-    const noGuide = dayBookings.filter((b) => splitNames(b.guide).length === 0);
+    const noGuide = dayBookings.filter((b) => needsGuide(b) && splitNames(b.guide).length === 0);
     const clash = [];
     for (const b of dayBookings) {
       for (const tok of splitNames(b.guide)) {
@@ -539,12 +555,13 @@ function FixRow({ b, note, free, bookedBy, date, canAssign, busy, onAssign }) {
       {canAssign && (
         <select
           value=""
-          disabled={busy || free.length === 0}
+          disabled={busy}
           onChange={(e) => onAssign(b, e.target.value)}
           className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-800"
           aria-label={`Set guide for ${b.guest_names[0] || "booking"}`}
         >
           <option value="">{free.length ? "Set guide…" : "No free guide"}</option>
+          <option value={NO_GUIDE}>No guide needed</option>
           {free.map((g) => {
             const n = (bookedBy[`${g}|${date}`] || []).length;
             return <option key={g} value={g}>{g}{n ? ` (${n} booking${n > 1 ? "s" : ""})` : ""}</option>;
