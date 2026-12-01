@@ -57,6 +57,7 @@ export default function GuidesPage() {
   const [busy, setBusy] = useState(false);
 
   const canEdit = auth.profile ? canOpen(auth.profile, "guides_edit") : false;
+  const canAssign = auth.profile ? canOpen(auth.profile, "booking_edit") && auth.profile.role !== GUIDE_ROLE : false;
   // A guide account only gets its own row and its own bookings (the database filters them; the day check is hidden).
   const isGuide = auth.profile?.role === GUIDE_ROLE;
   const days = useMemo(() => monthDays(month), [month]);
@@ -88,7 +89,7 @@ export default function GuidesPage() {
       setRoster(Object.fromEntries((r.data || []).map((x) => [`${x.guide}|${x.day}`, x.code])));
       const b = await supabase
         .from("bookings")
-        .select("id,activity_date,guest_names,guide,status,pax,package")
+        .select("id,activity_date,guest_names,guide,status,pax,package,agent")
         .gte("activity_date", first)
         .lte("activity_date", last)
         .order("activity_date");
@@ -153,6 +154,21 @@ export default function GuidesPage() {
     const res = await supabase.from("guide_staff").delete().eq("name", g);
     if (res.error) return setError(`Could not remove the guide: ${res.error.message}`);
     setGuides((x) => x.filter((n) => n !== g));
+  }
+
+  // Quick fix from "Check a day": put a free guide on a booking. For a booking whose guide is off, the off guide is replaced.
+  async function assignGuide(b, name) {
+    if (!name) return;
+    const keep = splitNames(b.guide).filter((t) => {
+      const g = matchGuide(t);
+      return !(g && OFF.includes(codeOf(g, b.activity_date)));
+    });
+    const next = [...keep, name].join(", ");
+    setBusy(true);
+    const res = await supabase.from("bookings").update({ guide: next }).eq("id", b.id);
+    setBusy(false);
+    if (res.error) return setError(`Could not set the guide: ${res.error.message}`);
+    setBookings((all) => all.map((x) => (x.id === b.id ? { ...x, guide: next } : x)));
   }
 
   const totals = (g) => {
@@ -445,12 +461,22 @@ export default function GuidesPage() {
                   <li><span className="font-semibold">Bookings: </span>{check.dayBookings.length}</li>
                   {check.noGuide.length > 0 && (
                     <li className="rounded-lg bg-red-50 p-2 text-red-800">
-                      No guide yet: {check.noGuide.map((b) => `${b.guest_names[0] || "-"} (${b.pax} pax)`).join(", ")}
+                      <p className="mb-1 font-semibold">No guide yet</p>
+                      <ul className="space-y-2">
+                        {check.noGuide.map((b) => (
+                          <FixRow key={b.id} b={b} free={check.free} bookedBy={bookedBy.m} date={checkDate} canAssign={canAssign} busy={busy} onAssign={assignGuide} />
+                        ))}
+                      </ul>
                     </li>
                   )}
                   {check.clash.length > 0 && (
                     <li className="rounded-lg bg-red-50 p-2 text-red-800">
-                      Guide is off: {check.clash.map((c) => `${c.g} (${c.code}) on ${c.b.guest_names[0] || "-"}`).join(", ")}
+                      <p className="mb-1 font-semibold">Guide is off</p>
+                      <ul className="space-y-2">
+                        {check.clash.map((c, i) => (
+                          <FixRow key={`${c.b.id}-${i}`} b={c.b} note={`${c.g} is off (${c.code})`} free={check.free} bookedBy={bookedBy.m} date={checkDate} canAssign={canAssign} busy={busy} onAssign={assignGuide} />
+                        ))}
+                      </ul>
                     </li>
                   )}
                   {check.dayBookings.length > 0 && check.noGuide.length === 0 && check.clash.length === 0 && (
@@ -483,6 +509,32 @@ export default function GuidesPage() {
         )}
       </div>
     </Shell>
+  );
+}
+
+// One highlighted booking in "Check a day" with a dropdown of the free guides to put on it.
+function FixRow({ b, note, free, bookedBy, date, canAssign, busy, onAssign }) {
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2">
+      <span>
+        {b.guest_names[0] || "-"} ({b.pax} pax{b.agent ? ` · ${b.agent}` : ""}){note ? ` · ${note}` : ""}
+      </span>
+      {canAssign && (
+        <select
+          value=""
+          disabled={busy || free.length === 0}
+          onChange={(e) => onAssign(b, e.target.value)}
+          className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-800"
+          aria-label={`Set guide for ${b.guest_names[0] || "booking"}`}
+        >
+          <option value="">{free.length ? "Set guide…" : "No free guide"}</option>
+          {free.map((g) => {
+            const n = (bookedBy[`${g}|${date}`] || []).length;
+            return <option key={g} value={g}>{g}{n ? ` (${n} booking${n > 1 ? "s" : ""})` : ""}</option>;
+          })}
+        </select>
+      )}
+    </li>
   );
 }
 
