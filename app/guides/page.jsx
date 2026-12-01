@@ -190,6 +190,9 @@ export default function GuidesPage() {
     setBusy(false);
     if (res.error) return setError(`Could not set the guide: ${res.error.message}`);
     setBookings((all) => all.map((x) => (x.id === b.id ? { ...x, guide: next } : x)));
+    // The database fills the guide's cell in the schedule (G, S or T) when a guide goes on a booking: read it back.
+    const r = await supabase.from("guide_roster").select("guide,day,code").gte("day", days[0].iso).lte("day", days[days.length - 1].iso);
+    if (!r.error) setRoster(Object.fromEntries((r.data || []).map((x) => [`${x.guide}|${x.day}`, x.code])));
   }
 
   const totals = (g) => {
@@ -399,6 +402,7 @@ export default function GuidesPage() {
         <p className="text-xs text-slate-500">
           ● in a cell = the guide is named on a booking that day (hover for the guest). A red frame means that guide is marked off but is on a booking.
           A red number under Bookings means more bookings than guides who are free.
+          When a guide is put on a booking, their cell fills in by itself: G if the booking says group, S if it includes snorkeling, otherwise T (a day off is never overwritten).
         </p>
 
         {canEdit && (
