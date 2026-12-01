@@ -21,10 +21,31 @@ const CODES = [
   { code: "DC", label: "Doctor certificate", cls: "bg-rose-100 text-rose-800" },
   { code: "CT", label: "Leave (cuti)", cls: "bg-pink-100 text-pink-800" },
   { code: "PH", label: "Public holiday", cls: "bg-teal-100 text-teal-800" },
+  { code: "IB", label: "Input booking 10.00-18.00", cls: "bg-cyan-100 text-cyan-800" },
+  { code: "BVS", label: "Booking vendor 13.00-19.00", cls: "bg-fuchsia-100 text-fuchsia-800" },
+  { code: "P", label: "Pelabuhan 06.00-14.00", cls: "bg-lime-100 text-lime-800" },
 ];
+// The schedule has one block per department; each has its own codes, counted columns and default rule.
+const DEPTS = ["Guide", "Reservation", "Sales & Marketing"];
+const DEPT_CODES = {
+  Guide: ["M", "S", "T", "G", "INSP", "DO", "DO REQ", "DC", "CT", "PH"],
+  Reservation: ["IB", "BVS", "P", "T", "DO", "DO REQ", "DC", "CT", "PH"],
+  "Sales & Marketing": ["IB", "DO", "DO REQ", "DC", "CT", "PH"],
+};
+const DEPT_COLS = {
+  Guide: [["M", "Office"], ["S", "Snork."], ["T", "Tour"]],
+  Reservation: [["IB", "IB"], ["BVS", "BVS"], ["P", "P"]],
+  "Sales & Marketing": [["IB", "IB"]],
+};
+const DEFAULT_RULE = { Guide: "5+1", Reservation: "5+1", "Sales & Marketing": "sunday" };
+const RULES = [["5+1", "5 days + 1 DO"], ["sunday", "Sunday off"], ["none", "No rule"]];
+const RULE_SHORT = { "5+1": "5+1 DO", sunday: "Sunday off", none: "" };
+const MANAGER_ROLES = ["GOD", "Operations & Finance", "Admin Manager"]; // may approve PH and type PH in the schedule
+const ordinal = (n) => `${n}th`;
 const CODE_CLS = Object.fromEntries(CODES.map((c) => [c.code, c.cls]));
 const NO_GUIDE = "__none";
 const OFF = ["DO", "DO REQ", "DC", "CT"];
+const NOT_WORKING = [...OFF, "PH"];
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const splitNames = (text) => String(text || "").split(/[,;&\n]+|\band\b|\//i).map((x) => x.trim()).filter(Boolean);
@@ -48,12 +69,14 @@ export default function GuidesPage() {
   const [auth, setAuth] = useState({ state: "loading", profile: null });
   const today = baliDate(0);
   const [month, setMonth] = useState(today.slice(0, 7));
-  const [guides, setGuides] = useState([]);
+  const [staff, setStaff] = useState([]); // everybody in the schedule: { name, department, rule }
+  const [holidays, setHolidays] = useState({}); // iso -> { name, kind }
   const [roster, setRoster] = useState({}); // "guide|iso" -> code
   const [bookings, setBookings] = useState([]);
   const [bookingsOk, setBookingsOk] = useState(true);
   const [checkDate, setCheckDate] = useState(baliDate(1));
   const [newGuide, setNewGuide] = useState("");
+  const [newDept, setNewDept] = useState("Guide");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -64,6 +87,9 @@ export default function GuidesPage() {
   const isGuide = auth.profile?.role === GUIDE_ROLE;
   const asGuide = isGuide || Boolean(viewAs); // shows the guide's own view
   const days = useMemo(() => monthDays(month), [month]);
+  const isManager = MANAGER_ROLES.includes(auth.profile?.role);
+  // Only the real guides are matched to bookings and shown in "Check a day"; reservation and sales are only in the schedule.
+  const guides = useMemo(() => staff.filter((s) => s.department === "Guide").map((s) => s.name), [staff]);
   const monthName = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
   useEffect(() => {
@@ -84,9 +110,11 @@ export default function GuidesPage() {
     (async () => {
       const first = days[0].iso;
       const last = days[days.length - 1].iso;
-      const g = await supabase.from("guide_staff").select("name").order("sort_order").order("name");
-      if (g.error) return setError(`Could not load guides: ${g.error.message}. Has supabase/booking-guides.sql been run?`);
-      setGuides((g.data || []).map((r) => r.name));
+      const g = await supabase.from("guide_staff").select("name,department,rule").order("sort_order").order("name");
+      if (g.error) return setError(`Could not load guides: ${g.error.message}. Has supabase/booking-guides.sql and booking-schedule-staff.sql been run?`);
+      setStaff((g.data || []).map((r) => ({ name: r.name, department: r.department || "Guide", rule: r.rule || "5+1" })));
+      const h = await supabase.from("public_holidays").select("day,name,kind").gte("day", first).lte("day", last);
+      setHolidays(Object.fromEntries((h.data || []).map((x) => [x.day, { name: x.name, kind: x.kind }])));
       const r = await supabase.from("guide_roster").select("guide,day,code").gte("day", first).lte("day", last);
       if (r.error) return setError(`Could not load the schedule: ${r.error.message}`);
       setRoster(Object.fromEntries((r.data || []).map((x) => [`${x.guide}|${x.day}`, x.code])));
@@ -115,6 +143,7 @@ export default function GuidesPage() {
 
   const live = useMemo(() => bookings.filter((b) => b.status !== "Cancelled"), [bookings]);
   // What is shown in the table and in "My bookings": everything, or only the guide being viewed as.
+  const shownStaff = viewAs ? staff.filter((s) => s.name === viewAs) : staff;
   const shownGuides = viewAs ? guides.filter((g) => g === viewAs) : guides;
   const liveShown = viewAs ? live.filter((b) => splitNames(b.guide).some((t) => matchGuide(t) === viewAs)) : live;
   const needsGuide = (b) => !(b.not_included || []).includes("guide"); // "No guide needed" bookings are never flagged
@@ -143,24 +172,57 @@ export default function GuidesPage() {
     if (res.error) {
       setError(`Could not save: ${res.error.message}`);
       setRoster((r) => { const n = { ...r }; if (before) n[key] = before; else delete n[key]; return n; });
+      return;
+    }
+    // A PH day is also a PH request (approved), so the monthly PH quota stays right. Only managers can get here.
+    if (code === "PH" && before !== "PH") {
+      await supabase.from("ph_requests").upsert(
+        { employee: g, day: iso, status: "Approved", note: "Set in the schedule", created_by: auth.profile.id, decided_by: auth.profile.id, decided_at: new Date().toISOString() },
+        { onConflict: "employee,day" },
+      );
+    } else if (before === "PH" && code !== "PH") {
+      await supabase.from("ph_requests").delete().eq("employee", g).eq("day", iso);
     }
   }
 
   async function addGuide() {
     const name = newGuide.trim();
-    if (!name || guides.some((g) => g.toLowerCase() === name.toLowerCase())) return;
+    if (!name || staff.some((s) => s.name.toLowerCase() === name.toLowerCase())) return;
     setBusy(true);
-    const res = await supabase.from("guide_staff").insert({ name, sort_order: guides.length + 1 });
+    const rule = DEFAULT_RULE[newDept] || "none";
+    const res = await supabase.from("guide_staff").insert({ name, sort_order: staff.length + 1, department: newDept, rule });
     setBusy(false);
-    if (res.error) return setError(`Could not add the guide: ${res.error.message}`);
-    setGuides((g) => [...g, name]);
+    if (res.error) return setError(`Could not add ${name}: ${res.error.message}`);
+    setStaff((x) => [...x, { name, department: newDept, rule }]);
     setNewGuide("");
   }
   async function removeGuide(g) {
     if (!window.confirm(`Remove ${g} from the schedule? Their codes in every month are deleted too.`)) return;
     const res = await supabase.from("guide_staff").delete().eq("name", g);
-    if (res.error) return setError(`Could not remove the guide: ${res.error.message}`);
-    setGuides((x) => x.filter((n) => n !== g));
+    if (res.error) return setError(`Could not remove ${g}: ${res.error.message}`);
+    setStaff((x) => x.filter((s) => s.name !== g));
+  }
+  async function setRule(name, rule) {
+    const before = staff.find((s) => s.name === name)?.rule;
+    setStaff((x) => x.map((s) => (s.name === name ? { ...s, rule } : s)));
+    const res = await supabase.from("guide_staff").update({ rule }).eq("name", name);
+    if (res.error) {
+      setError(`Could not save the rule: ${res.error.message}`);
+      setStaff((x) => x.map((s) => (s.name === name ? { ...s, rule: before } : s)));
+    }
+  }
+  // "Sunday off" people: put DO on every Sunday of the month that is still empty.
+  async function fillSundays(people) {
+    const rows = [];
+    for (const s of people) {
+      for (const d of days) if (d.dow === 0 && !roster[`${s.name}|${d.iso}`]) rows.push({ guide: s.name, day: d.iso, code: "DO", updated_at: new Date().toISOString() });
+    }
+    if (rows.length === 0) return;
+    setBusy(true);
+    const res = await supabase.from("guide_roster").upsert(rows);
+    setBusy(false);
+    if (res.error) return setError(`Could not fill the Sundays: ${res.error.message}`);
+    setRoster((r) => ({ ...r, ...Object.fromEntries(rows.map((x) => [`${x.guide}|${x.day}`, "DO"])) }));
   }
 
   // Quick fix from "Check a day": put a free guide on a booking. For a booking whose guide is off, the off guide is replaced.
@@ -195,18 +257,40 @@ export default function GuidesPage() {
     if (!r.error) setRoster(Object.fromEntries((r.data || []).map((x) => [`${x.guide}|${x.day}`, x.code])));
   }
 
-  const totals = (g) => {
-    const t = { M: 0, S: 0, T: 0, off: 0, leave: 0 };
+  const totals = (g, cols) => {
+    const t = { counts: cols.map(() => 0), off: 0, leave: 0, ph: 0 };
     for (const d of days) {
       const c = codeOf(g, d.iso);
-      if (c === "M") t.M++;
-      else if (c === "S") t.S++;
-      else if (c === "T") t.T++;
+      const i = cols.findIndex(([code]) => code === c);
+      if (i >= 0) t.counts[i]++;
       else if (c === "DO" || c === "DO REQ") t.off++;
       else if (c === "CT" || c === "DC") t.leave++;
+      else if (c === "PH") t.ph++;
     }
     return t;
   };
+
+  // Schedule rules per person: "5+1" = at most five working days in a row, then a day off; "sunday" = off on every Sunday.
+  const ruleIssues = useMemo(() => {
+    const out = {}; // "name|iso" -> message
+    for (const s of staff) {
+      let run = 0;
+      for (const d of days) {
+        const c = roster[`${s.name}|${d.iso}`] || "";
+        if (s.rule === "sunday" && d.dow === 0) {
+          if (c && !NOT_WORKING.includes(c)) out[`${s.name}|${d.iso}`] = `Sunday should be off (it is ${c})`;
+          else if (!c && d.iso >= today) out[`${s.name}|${d.iso}`] = "Sunday has no DO yet";
+        }
+        if (s.rule === "5+1") {
+          if (c && !NOT_WORKING.includes(c)) {
+            run++;
+            if (run > 5) out[`${s.name}|${d.iso}`] = `${ordinal(run)} working day in a row (5 days, then DO)`;
+          } else run = 0;
+        }
+      }
+    }
+    return out;
+  }, [staff, roster, days, today]);
 
   // Everything to look at in the check: per day, who is off, who is free, bookings without a guide or with an off guide.
   const dayCheck = (iso) => {
@@ -265,12 +349,24 @@ export default function GuidesPage() {
     setMonth(iso.slice(0, 7));
   };
   const cell = "border border-slate-200 px-0.5 py-1 text-center text-xs";
+  const headCls = (d) =>
+    d.iso === today ? "bg-teal-100 text-teal-800"
+    : holidays[d.iso]?.kind === "National" ? "bg-red-100 text-red-800"
+    : holidays[d.iso] ? "bg-amber-100 text-amber-800"
+    : d.dow === 0 || d.dow === 6 ? "bg-slate-100" : "";
+  const deptList = [...DEPTS, ...new Set(shownStaff.map((x) => x.department).filter((x) => !DEPTS.includes(x)))].filter((dp) => shownStaff.some((x) => x.department === dp));
+  const monthHolidays = days.filter((d) => holidays[d.iso]);
+  const phQuota = monthHolidays.filter((d) => holidays[d.iso].kind === "National").length;
+  const issueList = Object.entries(ruleIssues)
+    .map(([k, msg]) => { const i = k.lastIndexOf("|"); return [k.slice(0, i), k.slice(i + 1), msg]; })
+    .filter(([name]) => shownStaff.some((x) => x.name === name))
+    .sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]));
 
   return (
     <Shell>
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3">
         <div>
-          <h1 className="text-lg font-bold text-slate-900">Guide schedule · {monthName}</h1>
+          <h1 className="text-lg font-bold text-slate-900">Guide & staff schedule · {monthName}</h1>
           <p className="text-xs text-slate-500">Alam Bali Santhi · {auth.profile.name}{canEdit ? "" : " · view only"}</p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -298,12 +394,12 @@ export default function GuidesPage() {
           <button type="button" onClick={() => setMonth(shiftMonth(month, -1))} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700">← Previous</button>
           <button type="button" onClick={() => setMonth(today.slice(0, 7))} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700">This month</button>
           <button type="button" onClick={() => setMonth(shiftMonth(month, 1))} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700">Next →</button>
-          {auth.profile.role === "GOD" && guides.length > 0 && (
+          {auth.profile.role === "GOD" && staff.length > 0 && (
             <label className="ml-2 flex items-center gap-1 text-sm font-semibold text-slate-700">
-              View as guide
+              View as
               <select value={viewAs} onChange={(e) => setViewAs(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm font-semibold">
                 <option value="">Everyone (master view)</option>
-                {guides.map((g) => <option key={g} value={g}>{g}</option>)}
+                {staff.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
               </select>
             </label>
           )}
@@ -316,85 +412,120 @@ export default function GuidesPage() {
 
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
           <table className="w-full border-collapse text-slate-800">
-            <thead>
-              <tr>
-                <th className={`${cell} sticky left-0 z-10 min-w-[120px] bg-white text-left font-bold`}>GUIDE</th>
-                {days.map((d) => (
-                  <th key={d.iso} className={`${cell} min-w-[54px] font-semibold ${d.iso === today ? "bg-teal-100 text-teal-800" : d.dow === 0 || d.dow === 6 ? "bg-slate-100" : ""}`}>
-                    <div className="text-[10px] font-normal text-slate-500">{WEEKDAY[d.dow]}</div>
-                    {d.n}
-                  </th>
-                ))}
-                <th className={`${cell} px-2 font-bold`}>Office</th>
-                <th className={`${cell} px-2 font-bold`}>Snork.</th>
-                <th className={`${cell} px-2 font-bold`}>Tour</th>
-                <th className={`${cell} px-2 font-bold`}>Off</th>
-                <th className={`${cell} px-2 font-bold`}>Leave</th>
-              </tr>
-            </thead>
             <tbody>
-              {shownGuides.map((g) => {
-                const t = totals(g);
+              {deptList.map((dept) => {
+                const people = shownStaff.filter((p) => p.department === dept);
+                const cols = DEPT_COLS[dept] || [];
+                const padded = [0, 1, 2].map((i) => cols[i] || null);
+                const countCols = padded.map((c) => c || ["", ""]);
+                const sundayPeople = people.filter((p) => p.rule === "sunday");
                 return (
-                  <tr key={g}>
-                    <td className={`${cell} sticky left-0 z-10 bg-white px-2 text-left font-semibold`}>
-                      <div className="flex items-center justify-between gap-1">
-                        <span>{g}</span>
-                        {canEdit && (
-                          <button type="button" onClick={() => removeGuide(g)} aria-label={`Remove ${g}`} className="text-slate-400 hover:text-red-700">×</button>
-                        )}
-                      </div>
-                    </td>
-                    {days.map((d) => {
-                      const c = codeOf(g, d.iso);
-                      const booked = bookedBy.m[`${g}|${d.iso}`] || [];
-                      const clash = booked.length > 0 && OFF.includes(c);
-                      const tip = booked.length ? `${booked.length} booking(s): ${booked.map((b) => b.guest_names[0] || "-").join(", ")}` : undefined;
-                      return (
-                        <td key={d.iso} title={tip} className={`${cell} relative ${CODE_CLS[c] || ""} ${clash ? "outline outline-2 -outline-offset-2 outline-red-600" : ""}`}>
-                          {canEdit ? (
-                            <select
-                              value={c}
-                              onChange={(e) => setCode(g, d.iso, e.target.value)}
-                              className="w-full cursor-pointer appearance-none bg-transparent text-center text-xs font-semibold"
-                              aria-label={`${g} ${d.iso}`}
-                            >
-                              <option value="">·</option>
-                              {CODES.map((x) => <option key={x.code} value={x.code}>{x.code}</option>)}
-                            </select>
-                          ) : (
-                            <span className="font-semibold">{c || "·"}</span>
+                  <React.Fragment key={dept}>
+                    <tr>
+                      <th className={`${cell} sticky left-0 z-10 min-w-[130px] bg-white px-2 text-left font-bold uppercase`}>
+                        <div className="flex items-center justify-between gap-1">
+                          <span>{dept}</span>
+                          {canEdit && sundayPeople.length > 0 && (
+                            <button type="button" disabled={busy} onClick={() => fillSundays(sundayPeople)} title="Put DO on every empty Sunday of this month" className="rounded border border-slate-300 px-1 text-[10px] font-semibold normal-case text-slate-600">Fill Sundays</button>
                           )}
-                          {booked.length > 0 && <span className="absolute right-0.5 top-0 text-[9px] font-bold text-emerald-700">●{booked.length > 1 ? booked.length : ""}</span>}
-                        </td>
+                        </div>
+                      </th>
+                      {days.map((d) => {
+                        const h = holidays[d.iso];
+                        return (
+                          <th key={d.iso} title={h ? `${h.name} (${h.kind})` : undefined} className={`${cell} min-w-[54px] font-semibold ${headCls(d)}`}>
+                            <div className="text-[10px] font-normal text-slate-500">{WEEKDAY[d.dow]}</div>
+                            {d.n}
+                            {h && <div className="text-[9px] font-bold">{h.kind === "National" ? "PH" : "CB"}</div>}
+                          </th>
+                        );
+                      })}
+                      {countCols.map((c, i) => <th key={i} className={`${cell} px-2 font-bold`}>{c[1]}</th>)}
+                      <th className={`${cell} px-2 font-bold`}>Off</th>
+                      <th className={`${cell} px-2 font-bold`}>Leave</th>
+                      <th className={`${cell} px-2 font-bold`}>PH</th>
+                    </tr>
+                    {people.map((p) => {
+                      const g = p.name;
+                      const t = totals(g, cols);
+                      const options = (DEPT_CODES[dept] || DEPT_CODES.Guide).filter((x) => x !== "PH" || isManager);
+                      return (
+                        <tr key={g}>
+                          <td className={`${cell} sticky left-0 z-10 bg-white px-2 text-left font-semibold`}>
+                            <div className="flex items-center justify-between gap-1">
+                              <span>{g}</span>
+                              {canEdit && (
+                                <button type="button" onClick={() => removeGuide(g)} aria-label={`Remove ${g}`} className="text-slate-400 hover:text-red-700">×</button>
+                              )}
+                            </div>
+                            {canEdit ? (
+                              <select value={p.rule} onChange={(e) => setRule(g, e.target.value)} aria-label={`Rule for ${g}`} className="w-full bg-transparent text-[10px] font-normal text-slate-500">
+                                {RULES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                              </select>
+                            ) : (
+                              RULE_SHORT[p.rule] && <div className="text-[10px] font-normal text-slate-500">{RULE_SHORT[p.rule]}</div>
+                            )}
+                          </td>
+                          {days.map((d) => {
+                            const c = codeOf(g, d.iso);
+                            const booked = bookedBy.m[`${g}|${d.iso}`] || [];
+                            const clash = booked.length > 0 && OFF.includes(c);
+                            const warn = ruleIssues[`${g}|${d.iso}`];
+                            const tip = [booked.length ? `${booked.length} booking(s): ${booked.map((b) => b.guest_names[0] || "-").join(", ")}` : "", warn || ""].filter(Boolean).join(" · ") || undefined;
+                            const opts = c && !options.includes(c) ? [...options, c] : options;
+                            const locked = c === "PH" && !isManager; // PH is approved by a manager; only they can change it
+                            return (
+                              <td key={d.iso} title={tip} className={`${cell} relative ${CODE_CLS[c] || ""} ${clash ? "outline outline-2 -outline-offset-2 outline-red-600" : warn ? "outline outline-2 -outline-offset-2 outline-amber-500" : ""}`}>
+                                {canEdit && !locked ? (
+                                  <select
+                                    value={c}
+                                    onChange={(e) => setCode(g, d.iso, e.target.value)}
+                                    className="w-full cursor-pointer appearance-none bg-transparent text-center text-xs font-semibold"
+                                    aria-label={`${g} ${d.iso}`}
+                                  >
+                                    <option value="">·</option>
+                                    {opts.map((x) => <option key={x} value={x}>{x}</option>)}
+                                  </select>
+                                ) : (
+                                  <span className="font-semibold">{c || "·"}</span>
+                                )}
+                                {booked.length > 0 && <span className="absolute right-0.5 top-0 text-[9px] font-bold text-emerald-700">●{booked.length > 1 ? booked.length : ""}</span>}
+                                {warn && <span className="absolute left-0.5 top-0 text-[9px] font-bold text-amber-700">!</span>}
+                              </td>
+                            );
+                          })}
+                          {countCols.map((c, i) => <td key={i} className={`${cell} px-2`}>{c[0] ? t.counts[i] : ""}</td>)}
+                          <td className={`${cell} px-2`}>{t.off}</td>
+                          <td className={`${cell} px-2`}>{t.leave}</td>
+                          <td className={`${cell} px-2`}>{t.ph}</td>
+                        </tr>
                       );
                     })}
-                    <td className={`${cell} px-2`}>{t.M}</td>
-                    <td className={`${cell} px-2`}>{t.S}</td>
-                    <td className={`${cell} px-2`}>{t.T}</td>
-                    <td className={`${cell} px-2`}>{t.off}</td>
-                    <td className={`${cell} px-2`}>{t.leave}</td>
-                  </tr>
+                    {dept === "Guide" && (
+                      <>
+                        <tr className="bg-slate-50 font-semibold">
+                          <td className={`${cell} sticky left-0 z-10 bg-slate-50 px-2 text-left`}>Guides free</td>
+                          {days.map((d) => <td key={d.iso} className={cell}>{shownGuides.filter((g) => !OFF.includes(codeOf(g, d.iso))).length}</td>)}
+                          <td colSpan={6} className={cell} />
+                        </tr>
+                        {bookingsOk && (
+                          <tr className="bg-slate-50 font-semibold">
+                            <td className={`${cell} sticky left-0 z-10 bg-slate-50 px-2 text-left`}>Bookings</td>
+                            {days.map((d) => {
+                              const n = liveShown.filter((b) => b.activity_date === d.iso).length;
+                              const free = shownGuides.filter((g) => !OFF.includes(codeOf(g, d.iso))).length;
+                              return <td key={d.iso} className={`${cell} ${n > free && shownGuides.length ? "bg-red-100 text-red-800" : ""}`}>{n || "·"}</td>;
+                            })}
+                            <td colSpan={6} className={cell} />
+                          </tr>
+                        )}
+                      </>
+                    )}
+                  </React.Fragment>
                 );
               })}
-              {shownGuides.length === 0 && (
-                <tr><td colSpan={days.length + 6} className="p-4 text-center text-sm text-slate-500">No guides yet.</td></tr>
-              )}
-              <tr className="bg-slate-50 font-semibold">
-                <td className={`${cell} sticky left-0 z-10 bg-slate-50 px-2 text-left`}>Guides free</td>
-                {days.map((d) => <td key={d.iso} className={cell}>{shownGuides.filter((g) => !OFF.includes(codeOf(g, d.iso))).length}</td>)}
-                <td colSpan={5} className={cell} />
-              </tr>
-              {bookingsOk && (
-                <tr className="bg-slate-50 font-semibold">
-                  <td className={`${cell} sticky left-0 z-10 bg-slate-50 px-2 text-left`}>Bookings</td>
-                  {days.map((d) => {
-                    const n = liveShown.filter((b) => b.activity_date === d.iso).length;
-                    const free = shownGuides.filter((g) => !OFF.includes(codeOf(g, d.iso))).length;
-                    return <td key={d.iso} className={`${cell} ${n > free && shownGuides.length ? "bg-red-100 text-red-800" : ""}`}>{n || "·"}</td>;
-                  })}
-                  <td colSpan={5} className={cell} />
-                </tr>
+              {shownStaff.length === 0 && (
+                <tr><td colSpan={days.length + 7} className="p-4 text-center text-sm text-slate-500">No staff yet.</td></tr>
               )}
             </tbody>
           </table>
@@ -403,18 +534,55 @@ export default function GuidesPage() {
           ● in a cell = the guide is named on a booking that day (hover for the guest). A red frame means that guide is marked off but is on a booking.
           A red number under Bookings means more bookings than guides who are free.
           When a guide is put on a booking, their cell fills in by itself: G if the booking says group, S if it includes snorkeling, otherwise T (a day off is never overwritten).
+          An amber frame with ! means the person's rule is broken that day (5 working days then a DO, or Sunday off), hover for the reason.
         </p>
+        {monthHolidays.length > 0 && (
+          <div className="rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-800">
+            <p className="mb-1 font-semibold">Public holidays in {monthName}</p>
+            <ul className="space-y-0.5 text-xs">
+              {monthHolidays.map((d) => (
+                <li key={d.iso}>
+                  <span className="font-semibold">{WEEKDAY[d.dow]} {d.n}</span> · {holidays[d.iso].name}
+                  <span className={`ml-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${holidays[d.iso].kind === "National" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-800"}`}>
+                    {holidays[d.iso].kind === "National" ? "National" : "Cuti bersama (no PH)"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-slate-500">
+              {phQuota > 0
+                ? `Everybody may take up to ${phQuota} PH day${phQuota > 1 ? "s" : ""} in ${monthName}. It does not carry over to the next month, and a manager has to approve it (ask on the Izin / Cuti page).`
+                : `No national holiday in ${monthName}, so there is no PH this month.`}
+            </p>
+          </div>
+        )}
+        {issueList.length > 0 && (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            <p className="mb-1 font-semibold">Schedule rules ({issueList.length})</p>
+            <ul className="space-y-0.5 text-xs">
+              {issueList.slice(0, 40).map(([name, iso, msg]) => (
+                <li key={`${name}|${iso}`}>
+                  <span className="font-semibold">{name}</span> · {longDate(iso).replace(/, \d{4}$/, "")}: {msg}
+                </li>
+              ))}
+              {issueList.length > 40 && <li>… and {issueList.length - 40} more</li>}
+            </ul>
+          </div>
+        )}
 
         {canEdit && (
           <div className="flex flex-wrap items-center gap-2">
             <input
               className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-              placeholder="New guide name"
+              placeholder="New staff name"
               value={newGuide}
               onChange={(e) => setNewGuide(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && addGuide()}
             />
-            <button type="button" disabled={busy || !newGuide.trim()} onClick={addGuide} className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">+ Add guide</button>
+            <select value={newDept} onChange={(e) => setNewDept(e.target.value)} aria-label="Department" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+              {DEPTS.map((x) => <option key={x} value={x}>{x}</option>)}
+            </select>
+            <button type="button" disabled={busy || !newGuide.trim()} onClick={addGuide} className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">+ Add staff</button>
           </div>
         )}
 
@@ -422,7 +590,7 @@ export default function GuidesPage() {
           <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Your account cannot view bookings, so the booking checks below are hidden.</div>
         )}
 
-        {isGuide && guides.length === 0 && !error && (
+        {isGuide && staff.length === 0 && !error && (
           <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
             No schedule found for "{auth.profile.name}". The account name must be the same as your name in the guide schedule. Ask the office to check it.
           </div>

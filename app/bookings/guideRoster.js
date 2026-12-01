@@ -22,12 +22,13 @@ export function matchGuideName(guides, token) {
 
 // Guides and their codes from one date to another. Returns null when this account cannot read the schedule.
 export async function loadRoster(from, to) {
-  const g = await supabase.from("guide_staff").select("name").order("sort_order").order("name");
+  const g = await supabase.from("guide_staff").select("name,department").order("sort_order").order("name");
   if (g.error) return null;
   const r = await supabase.from("guide_roster").select("guide,day,code").gte("day", from).lte("day", to);
   if (r.error) return null;
   return {
-    guides: (g.data || []).map((x) => x.name),
+    // Reservation and sales staff are in the schedule too, but only real guides go on a booking.
+    guides: (g.data || []).filter((x) => (x.department || "Guide") === "Guide").map((x) => x.name),
     codes: Object.fromEntries((r.data || []).map((x) => [`${x.guide}|${x.day}`, x.code])),
   };
 }
