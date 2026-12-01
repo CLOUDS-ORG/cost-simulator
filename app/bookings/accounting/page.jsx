@@ -9,7 +9,7 @@ import { costBooking, guessArea, hotelSegments, idr, transferAreas } from "../co
 import { canOpen } from "../sections";
 import { guideFor } from "../accountingGuide";
 import { financeMaps, salePriceFor, contractCheck } from "../finance";
-import { amountInWords, invoiceTotal, numberSuffix, rowsFromBookings } from "../invoice";
+import { amountInWords, invoiceTotal, numberSuffix, printInvoice, rowsFromBookings } from "../invoice";
 import { createInvoiceSheet, googleConfigured } from "../googleSheet";
 
 // Accounting view: every booking with its cost, worked out from the cost simulator catalog.
@@ -227,6 +227,12 @@ export default function AccountingPage() {
     if (!v.billTo.trim()) return "Fill in Bill To.";
     if (v.rows.some((r) => !(Number(r.total) > 0))) return "Every row needs a price. Enter the sale price in the table first.";
     return "";
+  };
+  // Straight to the print dialog: choose "Save as PDF" there.
+  const pdfInvoice = () => {
+    const problem = invoiceReady(invoice);
+    if (problem) return patchInvoice({ msg: problem });
+    if (!printInvoice(invoice)) patchInvoice({ msg: "The browser blocked the new window. Allow pop-ups for this site and try again." });
   };
   const runInvoice = async () => {
     const problem = invoiceReady(invoice);
@@ -605,9 +611,10 @@ export default function AccountingPage() {
             {invoice.msg && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900">{invoice.msg}</p>}
             <div className="mt-3 flex flex-wrap justify-end gap-2">
               {invoice.url && <a href={invoice.url} target="_blank" rel="noreferrer" className="px-3 py-2 text-sm font-semibold text-teal-800 underline">Open the Google Sheet</a>}
-              <button disabled={invoice.busy} onClick={runInvoice} className="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+              <button disabled={invoice.busy} onClick={runInvoice} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">
                 {invoice.busy ? "Creating…" : "Create Google Sheet"}
               </button>
+              <button disabled={invoice.busy} onClick={pdfInvoice} className="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Print / Save as PDF</button>
             </div>
           </div>
         </div>
