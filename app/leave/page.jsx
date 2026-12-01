@@ -280,6 +280,9 @@ export default function LeavePage() {
                 This is more than the leave that is left ({formUsage.left} day{formUsage.left === 1 ? "" : "s"} for {form.start.slice(0, 4)}). You can still send it; a manager will decide.
               </p>
             )}
+            {form.kind === "Cuti" && formEmp?.department === "Guide" && (
+              <p className="text-xs text-slate-500">Cuti of a guide is put in the Guide schedule as “CT” on each of these days automatically (and taken away again if the request is rejected or deleted).</p>
+            )}
             <div className="flex flex-wrap items-center gap-3">
               <button type="submit" disabled={busy} className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
                 {busy ? "Saving…" : "Save request"}

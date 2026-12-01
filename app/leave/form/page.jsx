@@ -100,7 +100,7 @@ export default function LeaveFormPage() {
 
       <section className="lf-page">
         <header className="lf-head">
-          <img src="/abs-logo-flower.png" alt="Alam Bali Santhi" className="lf-logo" />
+          <img src="/abs-logo-new.png" alt="Alam Bali Santhi" className="lf-logo" />
           <div className="lf-co">
             <div className="lf-name">{f.company}</div>
             <div className="lf-addr">{f.address}</div>
@@ -169,7 +169,7 @@ const css = `
   .lf-toolbar button { background: #0f766e; color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; font-weight: 700; font-size: 15px; cursor: pointer; }
   .lf-page { position: relative; width: 794px; min-height: 1123px; margin: 0 auto 16px; background: #fff; box-sizing: border-box; padding: 40px 76px 60px; font-family: ${F}; font-size: 16px; line-height: 1.45; }
   .lf-head { display: flex; align-items: center; gap: 24px; font-family: Arial, Helvetica, sans-serif; }
-  .lf-logo { display: block; height: 104px; width: auto; flex: none; margin-left: 6px; }
+  .lf-logo { display: block; height: 96px; width: auto; flex: none; }
   .lf-co { flex: 1; text-align: center; }
   .lf-name { font-size: 26px; font-weight: 700; text-align: left; margin-bottom: 10px; }
   .lf-addr { font-size: 11.5px; line-height: 1.5; }
