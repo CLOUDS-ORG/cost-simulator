@@ -1,6 +1,7 @@
 "use client"
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { supabase, supabaseConfigured } from "../lib/supabase";
+import AppMenu from "../bookings/AppMenu";
 import {
   Plus,
   Minus,
@@ -675,6 +676,11 @@ export default function App() {
   }, [authReady, currentUser]);
 
   const isRealGodUser = currentUser?.role === "GOD";
+  // The side menu reads the account the way the bookings pages do (database column names).
+  const menuProfile = useMemo(
+    () => (currentUser ? { id: currentUser.id, name: currentUser.name, role: currentUser.role, section_access: currentUser.sectionAccess, can_edit_catalog: currentUser.canEditCatalog } : null),
+    [currentUser]
+  );
   const isGodUser = effectiveUser?.role === "GOD";
   const isFreelanceSales = effectiveUser?.role === "Freelance Sales" || effectiveUser?.role === "Partner Agency / B2B Reseller";
   const userMinMargin = effectiveUser?.minMargin ?? 0;
@@ -1885,7 +1891,7 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
         {/* Header Bar */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <Waves size={26} color={COLORS.coral} strokeWidth={2.5} />
+            <img src="/abs-logo.png" alt="Alam Bali Santhi" style={{ height: 40, width: "auto", display: "block" }} />
             <div>
               <h1
                 style={{
@@ -1992,45 +1998,10 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
               <strong>{effectiveUser.name}</strong> ({effectiveUser.role})
             </div>
 
-            <a
-              href="/portal"
-              title="Home: bookings, accounting and more"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 5,
-                background: COLORS.oceanLight,
-                color: "#F4EEDD",
-                border: "1px solid #A3C2BD",
-                borderRadius: 10,
-                padding: "8px 12px",
-                fontSize: 12,
-                fontWeight: 700,
-                textDecoration: "none",
-              }}
-            >
-              <CalendarDays size={14} /> Home
-            </a>
-
-            <button
-              onClick={handleLogout}
-              title="Sign Out"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 5,
-                background: COLORS.coral,
-                color: "#F4EEDD",
-                border: "none",
-                borderRadius: 10,
-                padding: "8px 12px",
-                fontSize: 12,
-                fontWeight: 700,
-                cursor: "pointer",
-              }}
-            >
-              <LogOut size={14} /> Logout
-            </button>
+            {/* Same side menu as every other page: Home, the pages this account may open, and Log out. */}
+            <div style={{ background: "#F4EEDD", borderRadius: 10 }}>
+              <AppMenu profile={menuProfile} />
+            </div>
           </div>
         </div>
 
