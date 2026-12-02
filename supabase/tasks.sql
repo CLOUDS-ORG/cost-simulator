@@ -16,11 +16,14 @@ create table if not exists public.tasks (
   assignee_name text not null default '',
   due_date date,
   status text not null default 'todo' check (status in ('todo', 'doing', 'done')),
-  created_by uuid not null default auth.uid() references auth.users(id) on delete set null,
+  -- Empty once the account that wrote the task is deleted; created_by_name keeps showing who it was.
+  created_by uuid default auth.uid() references auth.users(id) on delete set null,
   created_by_name text not null default '',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- Databases where an earlier version of this script already ran.
+alter table public.tasks alter column created_by drop not null;
 create index if not exists tasks_assignee_idx on public.tasks (assignee_id, status);
 
 -- Names are filled in by the database (not sent by the browser) so they cannot be faked,
@@ -34,7 +37,8 @@ begin
     new.created_by_name := coalesce((select name from public.profiles where id = auth.uid()), '');
     new.created_at := now();
   else
-    new.created_by := old.created_by;
+    -- Keep who wrote it, except when the database clears it because that account was deleted.
+    new.created_by := case when new.created_by is null then null else old.created_by end;
     new.created_by_name := old.created_by_name;
     new.created_at := old.created_at;
     if not public.has_section('dashboard') and old.created_by is distinct from auth.uid()
