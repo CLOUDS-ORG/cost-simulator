@@ -923,7 +923,7 @@ export default function App() {
     };
   };
 
-  const [quotes, setQuotes] = useState([createDefaultQuoteSession()]);
+  const [quotes, setQuotes] = useState(() => [createDefaultQuoteSession()]);
   const [activeQuoteIndex, setActiveQuoteIndex] = useState(0);
 
   const [open, setOpen] = useState({ dive: true, car: true, boat: true, resto: true, inclusion: true });
@@ -1431,7 +1431,6 @@ export default function App() {
   };
 
   const totals = useMemo(() => {
-    let grandCost = 0;
     let totalLineCount = 0;
     const dayBreakdowns = days.map((day) => {
       let dayCost = 0;
@@ -1469,9 +1468,9 @@ export default function App() {
         });
       });
 
-      grandCost += dayCost;
       return { day, dayCost, selectedItems };
     });
+    const grandCost = dayBreakdowns.reduce((sum, d) => sum + d.dayCost, 0);
 
     // Optional manual deal price per adult (agreed with the agent / PIC). When set it replaces
     // the margin-based price. Non-GOD users still cannot go below their minimum margin.

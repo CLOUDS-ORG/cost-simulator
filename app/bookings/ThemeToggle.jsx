@@ -1,22 +1,37 @@
 "use client";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useSyncExternalStore } from "react";
 import { Moon, Sun } from "lucide-react";
 
 // Light / dark switch for the bookings pages. The choice is remembered in this browser; the first time it follows the
 // device setting. Dark mode works by adding the "abs-dark" class to <html> (colours are defined in globals.css), and the
 // class is removed again when the user leaves the bookings pages so the Cost simulator keeps its own look.
 const KEY = "abs-theme";
+const CHANGED = "abs-theme-change"; // fired in this tab when the switch is used (the "storage" event only reaches other tabs)
+const DARK_QUERY = "(prefers-color-scheme: dark)";
+
+function readDark() {
+  let saved = null;
+  try { saved = localStorage.getItem(KEY); } catch {}
+  return saved ? saved === "dark" : Boolean(window.matchMedia?.(DARK_QUERY).matches);
+}
+
+function subscribe(onChange) {
+  const media = window.matchMedia?.(DARK_QUERY);
+  window.addEventListener("storage", onChange);
+  window.addEventListener(CHANGED, onChange);
+  media?.addEventListener?.("change", onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(CHANGED, onChange);
+    media?.removeEventListener?.("change", onChange);
+  };
+}
 
 export default function ThemeToggle() {
-  const [dark, setDark] = useState(false);
+  // Light on the server and the first paint, then the saved or device choice.
+  const dark = useSyncExternalStore(subscribe, readDark, () => false);
 
-  useEffect(() => {
-    let saved = null;
-    try { saved = localStorage.getItem(KEY); } catch {}
-    const initial = saved ? saved === "dark" : window.matchMedia?.("(prefers-color-scheme: dark)").matches;
-    setDark(Boolean(initial));
-    return () => document.documentElement.classList.remove("abs-dark", "abs-light");
-  }, []);
+  useEffect(() => () => document.documentElement.classList.remove("abs-dark", "abs-light"), []);
 
   useEffect(() => {
     document.documentElement.classList.toggle("abs-dark", dark);
@@ -24,9 +39,8 @@ export default function ThemeToggle() {
   }, [dark]);
 
   const flip = () => {
-    const next = !dark;
-    setDark(next);
-    try { localStorage.setItem(KEY, next ? "dark" : "light"); } catch {}
+    try { localStorage.setItem(KEY, dark ? "light" : "dark"); } catch {}
+    window.dispatchEvent(new Event(CHANGED));
   };
 
   return (

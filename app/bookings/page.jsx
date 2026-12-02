@@ -50,7 +50,7 @@ const inputCls =
 const labelCls = "mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500";
 
 export default function BookingsPage() {
-  const [auth, setAuth] = useState({ state: "loading", profile: null });
+  const [auth, setAuth] = useState(() => ({ state: supabaseConfigured ? "loading" : "noconfig", profile: null }));
   const [bookings, setBookings] = useState([]);
   const [quotes, setQuotes] = useState([]);
   const [tab, setTab] = useState("bookings");
@@ -122,10 +122,7 @@ export default function BookingsPage() {
   }, []);
 
   useEffect(() => {
-    if (!supabaseConfigured) {
-      setAuth({ state: "noconfig", profile: null });
-      return;
-    }
+    if (!supabaseConfigured) return;
     (async () => {
       const { data } = await supabase.auth.getSession();
       const uid = data?.session?.user?.id;

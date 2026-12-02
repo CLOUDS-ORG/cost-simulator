@@ -33,7 +33,7 @@ function download(name, text, type = "text/csv;charset=utf-8") {
 }
 
 export default function RatesPage() {
-  const [auth, setAuth] = useState({ state: "loading", profile: null });
+  const [auth, setAuth] = useState(() => ({ state: supabaseConfigured ? "loading" : "noconfig", profile: null }));
   const [rows, setRows] = useState([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -60,7 +60,7 @@ export default function RatesPage() {
   }, []);
 
   useEffect(() => {
-    if (!supabaseConfigured) return setAuth({ state: "noconfig", profile: null });
+    if (!supabaseConfigured) return;
     (async () => {
       const { data } = await supabase.auth.getSession();
       const uid = data?.session?.user?.id;
@@ -372,7 +372,7 @@ export default function RatesPage() {
             {overlaps.size > 0 && shown.some((r) => overlaps.has(r.id)) && (
               <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
                 Some rates overlap (same agent and package, same dates and pax). They are marked in red: only the first one found is used for a booking.
-                To change a price from a date, set "Valid to" on the old row and add a new row that starts the day after.
+                To change a price from a date, set &quot;Valid to&quot; on the old row and add a new row that starts the day after.
               </div>
             )}
 
@@ -606,18 +606,24 @@ function UploadPanel({ agent, packages, existing, onDone, onError }) {
   );
 }
 
+async function listFolder(dir) {
+  const r = await supabase.storage.from(BUCKET).list(dir, { limit: 100, sortBy: { column: "created_at", order: "desc" } });
+  if (r.error) return { error: r.error.message };
+  return { list: (r.data || []).filter((f) => f.name && !f.name.startsWith(".")) };
+}
+
 // Files kept in the agent's folder (contract-files bucket, one folder per agent).
 function FilesPanel({ agent, onError, refreshKey }) {
   const [files, setFiles] = useState(null);
   const dir = folderKey(agent);
 
-  const reload = useCallback(async () => {
-    const r = await supabase.storage.from(BUCKET).list(dir, { limit: 100, sortBy: { column: "created_at", order: "desc" } });
-    if (r.error) setFiles({ error: r.error.message });
-    else setFiles({ list: (r.data || []).filter((f) => f.name && !f.name.startsWith(".")) });
-  }, [dir]);
+  const reload = useCallback(async () => setFiles(await listFolder(dir)), [dir]);
 
-  useEffect(() => { reload(); }, [reload, refreshKey]);
+  useEffect(() => {
+    let stale = false; // ignore a late answer for a folder we already left
+    listFolder(dir).then((next) => { if (!stale) setFiles(next); });
+    return () => { stale = true; };
+  }, [dir, refreshKey]);
 
   const open = async (f) => {
     const s = await supabase.storage.from(BUCKET).createSignedUrl(`${dir}/${f.name}`, 300);

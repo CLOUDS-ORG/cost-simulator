@@ -8,10 +8,10 @@ import { sectionsFor } from "../bookings/sections";
 
 // Landing page: after logging in, each person picks what they came to do.
 export default function PortalPage() {
-  const [auth, setAuth] = useState({ state: "loading", profile: null });
+  const [auth, setAuth] = useState(() => ({ state: supabaseConfigured ? "loading" : "noconfig", profile: null }));
 
   useEffect(() => {
-    if (!supabaseConfigured) return setAuth({ state: "noconfig", profile: null });
+    if (!supabaseConfigured) return;
     (async () => {
       const { data } = await supabase.auth.getSession();
       const uid = data?.session?.user?.id;

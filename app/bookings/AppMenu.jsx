@@ -10,8 +10,12 @@ export default function AppMenu({ profile }) {
   const [open, setOpen] = useState(false);
   const [here, setHere] = useState("");
 
+  const openMenu = () => {
+    setHere(window.location.pathname + window.location.search);
+    setOpen(true);
+  };
+
   useEffect(() => {
-    if (open) setHere(window.location.pathname + window.location.search);
     const onKey = (e) => e.key === "Escape" && setOpen(false);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -30,7 +34,7 @@ export default function AppMenu({ profile }) {
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={openMenu}
         className="flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700"
         aria-label="Open menu"
       >

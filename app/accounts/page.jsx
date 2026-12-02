@@ -146,7 +146,7 @@ function PermissionEditor({ draft, setDraft }) {
 }
 
 export default function AccountsPage() {
-  const [auth, setAuth] = useState({ state: "loading", profile: null });
+  const [auth, setAuth] = useState(() => ({ state: supabaseConfigured ? "loading" : "noconfig", profile: null }));
   const [people, setPeople] = useState([]);
   const [editing, setEditing] = useState(null); // id
   const [draft, setDraft] = useState(null);
@@ -165,7 +165,7 @@ export default function AccountsPage() {
   }, []);
 
   useEffect(() => {
-    if (!supabaseConfigured) return setAuth({ state: "noconfig", profile: null });
+    if (!supabaseConfigured) return;
     (async () => {
       const { data } = await supabase.auth.getSession();
       const uid = data?.session?.user?.id;

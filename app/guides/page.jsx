@@ -44,7 +44,7 @@ function shiftMonth(month, delta) {
 }
 
 export default function GuidesPage() {
-  const [auth, setAuth] = useState({ state: "loading", profile: null });
+  const [auth, setAuth] = useState(() => ({ state: supabaseConfigured ? "loading" : "noconfig", profile: null }));
   const today = baliDate(0);
   const [month, setMonth] = useState(today.slice(0, 7));
   const [guides, setGuides] = useState([]);
@@ -63,7 +63,7 @@ export default function GuidesPage() {
   const monthName = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
   useEffect(() => {
-    if (!supabaseConfigured) return setAuth({ state: "noconfig", profile: null });
+    if (!supabaseConfigured) return;
     (async () => {
       const { data } = await supabase.auth.getSession();
       const uid = data?.session?.user?.id;
@@ -360,7 +360,7 @@ export default function GuidesPage() {
 
         {isGuide && guides.length === 0 && !error && (
           <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-            No schedule found for "{auth.profile.name}". The account name must be the same as your name in the guide schedule. Ask the office to check it.
+            No schedule found for &quot;{auth.profile.name}&quot;. The account name must be the same as your name in the guide schedule. Ask the office to check it.
           </div>
         )}
 

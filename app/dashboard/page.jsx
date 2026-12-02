@@ -19,7 +19,7 @@ function monthRange(month) {
 }
 
 export default function DashboardPage() {
-  const [auth, setAuth] = useState({ state: "loading", profile: null });
+  const [auth, setAuth] = useState(() => ({ state: supabaseConfigured ? "loading" : "noconfig", profile: null }));
   const [bookings, setBookings] = useState([]);
   const [catalog, setCatalog] = useState(null);
   const [areaRows, setAreaRows] = useState([]);
@@ -35,7 +35,7 @@ export default function DashboardPage() {
   const monthName = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
   useEffect(() => {
-    if (!supabaseConfigured) return setAuth({ state: "noconfig", profile: null });
+    if (!supabaseConfigured) return;
     (async () => {
       const { data } = await supabase.auth.getSession();
       const uid = data?.session?.user?.id;
