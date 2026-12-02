@@ -76,3 +76,9 @@ export function sectionsFor(profile) {
   if (canOpen(profile, "simulator")) out.push({ key: "simulator", href: "/cost-simulator", title: "Cost simulator", desc: "Build and price a tour quote.", Icon: Compass });
   return out;
 }
+
+// Where a person lands after logging in (or opening the bare address): the Dashboard when they may open it,
+// otherwise the welcome page with their tiles. The welcome page stays reachable from "Home" in the side menu.
+export function homeFor(profile) {
+  return canOpen(profile, "dashboard") ? "/dashboard" : "/portal";
+}

@@ -3,17 +3,18 @@ import React, { useEffect, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { supabase, supabaseConfigured } from "../lib/supabase";
 import ThemeToggle from "../bookings/ThemeToggle";
+import { homeFor } from "../bookings/sections";
 
 // Only ever go to a page of this app after logging in (never to another website).
-function safeNext() {
+function safeNext(profile) {
   try {
     const next = new URLSearchParams(window.location.search).get("next") || "";
     if (next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/login")) return next;
   } catch {}
-  return "/portal";
+  return homeFor(profile);
 }
 
-// Standalone login page. Everyone lands on the home page (/portal) afterwards and picks what to open from there.
+// Standalone login page. Afterwards people land on the Dashboard if they may open it, otherwise on the welcome page (/portal).
 export default function LoginPage() {
   const [ready, setReady] = useState(!supabaseConfigured);
   const [form, setForm] = useState({ username: "", password: "" });
@@ -27,8 +28,8 @@ export default function LoginPage() {
       const { data } = await supabase.auth.getSession();
       const uid = data?.session?.user?.id;
       if (uid) {
-        const { data: p } = await supabase.from("profiles").select("status").eq("id", uid).maybeSingle();
-        if (p && p.status === "Approved") return window.location.replace(safeNext());
+        const { data: p } = await supabase.from("profiles").select("*").eq("id", uid).maybeSingle();
+        if (p && p.status === "Approved") return window.location.replace(safeNext(p));
         await supabase.auth.signOut();
       }
       setReady(true);
@@ -62,7 +63,7 @@ export default function LoginPage() {
           quoteId: "",
         },
       }).then(() => {});
-      window.location.replace(safeNext());
+      window.location.replace(safeNext(p));
     } finally {
       setBusy(false);
     }

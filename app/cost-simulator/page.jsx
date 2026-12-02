@@ -1890,6 +1890,10 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
         {/* Header Bar */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            {/* Same side menu as every other page: Home, the pages this account may open, and Log out. */}
+            <div style={{ background: "#F4EEDD", borderRadius: 10 }}>
+              <AppMenu profile={menuProfile} />
+            </div>
             <img src="/abs-logo.png" alt="Alam Bali Santhi" style={{ height: 40, width: "auto", display: "block" }} />
             <div>
               <h1
@@ -1995,13 +1999,7 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
             <div style={{ background: COLORS.oceanLight, padding: "6px 12px", borderRadius: 10, color: "#F4EEDD", fontSize: 12 }}>
               <span style={{ color: "#A3C2BD" }}>Viewing as: </span>
               <strong>{effectiveUser.name}</strong> ({effectiveUser.role})
-            </div>
-
-            {/* Same side menu as every other page: Home, the pages this account may open, and Log out. */}
-            <div style={{ background: "#F4EEDD", borderRadius: 10 }}>
-              <AppMenu profile={menuProfile} />
-            </div>
-          </div>
+            </div>          </div>
         </div>
 
         {/* Navigation Tabs Bar */}

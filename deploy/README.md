@@ -18,6 +18,10 @@ The VPS already runs **Coolify** (Docker + Traefik proxy on ports 80/443, automa
    5. Click **Deploy**. Watch the logs; the first build takes a few minutes. Coolify issues the SSL certificate by itself once DNS points at the server.
 4. Open `https://app.alambalisanthi.com`.
 
+## Task board (one time)
+
+In Supabase > SQL Editor > New query, paste and run `supabase/tasks.sql` once (safe to run again). Until then the task board on the Dashboard and the welcome page shows "Has supabase/tasks.sql been run?".
+
 ## Updating later
 
 Push to the branch, then in Coolify click **Redeploy** (or enable Auto Deploy in the application's Advanced settings to deploy on every push).

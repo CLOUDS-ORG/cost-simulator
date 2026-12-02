@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase, supabaseConfigured } from "../lib/supabase";
 import AppMenu from "../bookings/AppMenu";
+import TaskBoard from "../bookings/TaskBoard";
 import ThemeToggle from "../bookings/ThemeToggle";
 import { sectionsFor } from "../bookings/sections";
 
@@ -41,19 +42,24 @@ export default function PortalPage() {
   return (
     <Shell>
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">Alam Bali Santhi</h1>
-          <p className="text-xs text-slate-500">{auth.profile.name} · {auth.profile.role}</p>
+        <div className="flex items-center gap-3">
+          <AppMenu profile={auth.profile} />
+          <div>
+            <h1 className="text-lg font-bold text-slate-900">Alam Bali Santhi</h1>
+            <p className="text-xs text-slate-500">{auth.profile.name} · {auth.profile.role}</p>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <ThemeToggle />
-          <AppMenu profile={auth.profile} />
         </div>
       </header>
 
       <div className="mx-auto w-full max-w-4xl p-4 sm:p-8">
         <h2 className="mb-1 text-2xl font-bold text-slate-900">Welcome{firstName ? `, ${firstName}` : ""}</h2>
-        <p className="mb-6 text-slate-600">What would you like to open?</p>
+        <div className="mb-6 mt-4">
+          <TaskBoard profile={auth.profile} scope="mine" />
+        </div>
+        <p className="mb-4 text-slate-600">What would you like to open?</p>
         {items.length === 0 && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">No page is open for your account yet. Ask the master admin to set your permissions.</p>}
         <div className="grid gap-4 sm:grid-cols-2">
           {items.map(({ key, href, title, desc, Icon }) => (

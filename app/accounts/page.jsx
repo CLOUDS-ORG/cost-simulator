@@ -276,14 +276,16 @@ export default function AccountsPage() {
   return (
     <Shell>
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">Accounts &amp; permissions</h1>
-          <p className="text-xs text-slate-500">Alam Bali Santhi · {auth.profile.name}</p>
+        <div className="flex items-center gap-3">
+          <AppMenu profile={auth.profile} />
+          <div>
+            <h1 className="text-lg font-bold text-slate-900">Accounts &amp; permissions</h1>
+            <p className="text-xs text-slate-500">Alam Bali Santhi · {auth.profile.name}</p>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <ThemeToggle />
           <button onClick={() => { setAdding(true); setEditing(null); setNotice(""); setError(""); }} className="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white">+ Add account</button>
-          <AppMenu profile={auth.profile} />
         </div>
       </header>
 

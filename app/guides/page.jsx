@@ -222,13 +222,15 @@ export default function GuidesPage() {
   return (
     <Shell>
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">Guide schedule · {monthName}</h1>
-          <p className="text-xs text-slate-500">Alam Bali Santhi · {auth.profile.name}{canEdit ? "" : " · view only"}</p>
+        <div className="flex items-center gap-3">
+          <AppMenu profile={auth.profile} />
+          <div>
+            <h1 className="text-lg font-bold text-slate-900">Guide schedule · {monthName}</h1>
+            <p className="text-xs text-slate-500">Alam Bali Santhi · {auth.profile.name}{canEdit ? "" : " · view only"}</p>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <ThemeToggle />
-          <AppMenu profile={auth.profile} />
         </div>
       </header>
 

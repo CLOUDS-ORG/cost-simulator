@@ -295,9 +295,12 @@ export default function BookingsPage() {
   return (
     <Shell>
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">Bookings</h1>
-          <p className="text-xs text-slate-500">Alam Bali Santhi · {auth.profile.name}</p>
+        <div className="flex items-center gap-3">
+          <AppMenu profile={auth.profile} />
+          <div>
+            <h1 className="text-lg font-bold text-slate-900">Bookings</h1>
+            <p className="text-xs text-slate-500">Alam Bali Santhi · {auth.profile.name}</p>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <ThemeToggle />
@@ -309,7 +312,6 @@ export default function BookingsPage() {
               + New booking
             </button>
           )}
-          <AppMenu profile={auth.profile} />
         </div>
       </header>
 

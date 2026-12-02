@@ -9,6 +9,7 @@ import { financeMaps, salePriceFor } from "../bookings/finance";
 import { watchPresence } from "../bookings/presence";
 import ThemeToggle from "../bookings/ThemeToggle";
 import AppMenu from "../bookings/AppMenu";
+import TaskBoard from "../bookings/TaskBoard";
 
 // Booking dashboard: this month's bookings, profit and cost, who is online, quotations.
 
@@ -141,18 +142,24 @@ export default function DashboardPage() {
   return (
     <Shell>
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">Dashboard · {monthName}</h1>
-          <p className="text-xs text-slate-500">Alam Bali Santhi · {auth.profile.name}</p>
+        <div className="flex items-center gap-3">
+          <AppMenu profile={auth.profile} />
+          <div>
+            <h1 className="text-lg font-bold text-slate-900">Dashboard · {monthName}</h1>
+            <p className="text-xs text-slate-500">Alam Bali Santhi · {auth.profile.name}</p>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <ThemeToggle />
-          <AppMenu profile={auth.profile} />
         </div>
       </header>
 
       <div className="mx-auto grid w-full max-w-6xl gap-4 p-4 lg:grid-cols-2">
         {error && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-800 lg:col-span-2">{error}</div>}
+
+        <div className="lg:col-span-2">
+          <TaskBoard profile={auth.profile} scope="team" />
+        </div>
 
         <Card title="Upcoming bookings this month" className="lg:col-span-2">
           <div className="mb-3 flex flex-wrap items-end gap-x-8 gap-y-2">

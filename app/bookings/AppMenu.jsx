@@ -5,7 +5,7 @@ import { supabase } from "../lib/supabase";
 import { sectionsFor } from "./sections";
 import { startPresence } from "./presence";
 
-// Side menu that opens from the right. It lists only what this person's role may open.
+// Side menu that opens from the left. It lists only what this person's role may open.
 export default function AppMenu({ profile }) {
   const [open, setOpen] = useState(false);
   const [here, setHere] = useState("");
@@ -44,7 +44,7 @@ export default function AppMenu({ profile }) {
       {open && (
         <div className="fixed inset-0 z-[60]">
           <div className="absolute inset-0 bg-black/50" onClick={() => setOpen(false)} />
-          <aside className="absolute right-0 top-0 flex h-full w-72 max-w-[85vw] flex-col border-l border-slate-200 bg-white p-4 shadow-xl">
+          <aside className="absolute left-0 top-0 flex h-full w-72 max-w-[85vw] flex-col border-r border-slate-200 bg-white p-4 shadow-xl">
             <div className="mb-4 flex items-start justify-between">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Alam Bali Santhi</p>
