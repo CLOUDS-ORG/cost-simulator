@@ -162,7 +162,7 @@ export function fillInclusions(lines, restaurant) {
 // What the team still has to fill in before the day. Used for the checks panel.
 export function missingFields(b) {
   const out = [];
-  if (!b.guide) out.push("guide");
+  if (!b.guide && !(b.not_included || []).includes("guide")) out.push("guide");
   if (!b.driver) out.push("driver");
   if (!b.pickup_time) out.push("pick-up time");
   if (!b.hotel) out.push("hotel");

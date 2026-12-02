@@ -78,3 +78,89 @@ export function rowsFromBookings(picked) {
 export const invoiceTotal = (rows) => rows.reduce((s, r) => s + (Number(r.total) || 0), 0);
 
 export const fileName = (inv) => `Invoice ${inv.number.replaceAll("/", "-")} ${inv.billTo.split("\n")[0]}`.replace(/[\\:*?"<>|]/g, "");
+
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const money = (n) => (Number(n) || 0).toLocaleString("en-US");
+
+// Opens the invoice as a clean A4 page in a new window and goes straight to the print dialog ("Save as PDF").
+// Same layout as the Google Sheet. The window title becomes the suggested PDF file name.
+// Call it from a click handler, otherwise the browser blocks the new window. Returns false when it was blocked.
+export function printInvoice(inv) {
+  const total = invoiceTotal(inv.rows);
+  const rows = inv.rows
+    .map(
+      (r) => `<tr>
+        <td class="c">${esc(r.ref)}</td>
+        <td class="c">${esc(invoiceDate(r.date))}</td>
+        <td>${esc(r.guests).replace(/\n/g, "<br>")}</td>
+        <td class="c">${esc(Number(r.qty) || 0)} pax</td>
+        <td>${esc(r.description)}</td>
+        <td class="r">${money(r.price)}</td>
+        <td class="r">${money(r.total)}</td>
+      </tr>`
+    )
+    .join("");
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(fileName(inv))}</title>
+<style>
+  @page { size: A4; margin: 14mm 14mm 16mm; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #111; }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+  .head img { height: 70px; width: auto; }
+  .co { text-align: right; line-height: 1.5; }
+  .co b { font-size: 14px; }
+  h1 { font-size: 20px; margin: 22px 0 14px; letter-spacing: 1px; }
+  .meta { display: flex; justify-content: space-between; gap: 24px; margin-bottom: 18px; line-height: 1.6; }
+  .meta .l { white-space: pre-line; }
+  .meta table td { padding: 1px 0; }
+  .meta table td:first-child { font-weight: 700; padding-right: 18px; }
+  table.items { width: 100%; border-collapse: collapse; }
+  table.items th, table.items td { border: 1px solid #999; padding: 5px 6px; vertical-align: top; }
+  table.items th { background: #e6f2f2; text-align: center; }
+  table.items tr { break-inside: avoid; }
+  .c { text-align: center; } .r { text-align: right; white-space: nowrap; }
+  .tot td { font-weight: 700; }
+  .words { margin-top: 12px; font-weight: 700; }
+  .foot { display: flex; justify-content: space-between; gap: 24px; margin-top: 26px; line-height: 1.6; break-inside: avoid; }
+  .sig { min-height: 90px; }
+</style></head><body>
+  <div class="head">
+    <img src="${location.origin}/abs-logo-new.png" alt="Alam Bali Santhi">
+    <div class="co"><b>${esc(COMPANY.name)}</b><br>${esc(COMPANY.address)}<br>${esc(COMPANY.contact)}</div>
+  </div>
+  <h1>INVOICE</h1>
+  <div class="meta">
+    <div><b>Bill To</b><div class="l">${esc(inv.billTo)}</div></div>
+    <table>
+      <tr><td>Invoice No.</td><td>${esc(inv.number)}</td></tr>
+      <tr><td>From</td><td>${esc(COMPANY.name)}</td></tr>
+      <tr><td>Date</td><td>${esc(invoiceDate(inv.date))}</td></tr>
+    </table>
+  </div>
+  <table class="items">
+    <thead><tr><th>Ref. No.</th><th>Date</th><th>Guest Name</th><th>Qty</th><th>Description</th><th>Price (IDR)</th><th>Total (IDR)</th></tr></thead>
+    <tbody>${rows}
+      <tr class="tot"><td colspan="5" style="border:0"></td><td class="r">Total</td><td class="r">${money(total)}</td></tr>
+    </tbody>
+  </table>
+  <div class="words">Amount in words : ${esc(amountInWords(total))}</div>
+  <div class="foot">
+    <div class="sig">Sincerely,<br><br><br><br>${esc(COMPANY.name)}</div>
+    <div>Bank Name: ${esc(COMPANY.bank)}<br>Account No. ${esc(COMPANY.account)}<br>Account Name ${esc(COMPANY.accountName)}</div>
+  </div>
+</body></html>`;
+  const w = window.open("", "_blank");
+  if (!w) return false;
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+  // Print once the logo has loaded (or failed), so it is not missing from the PDF.
+  const img = w.document.images[0];
+  const go = () => setTimeout(() => w.print(), 150);
+  if (!img || img.complete) go();
+  else {
+    img.onload = go;
+    img.onerror = go;
+  }
+  return true;
+}
