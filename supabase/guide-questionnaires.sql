@@ -48,3 +48,10 @@ create policy gq_update on public.guide_questionnaires for update to authenticat
 drop policy if exists gq_delete on public.guide_questionnaires;
 create policy gq_delete on public.guide_questionnaires for delete to authenticated
   using (public.has_section('guides_edit'));
+
+-- Google Drive copy (the PDF is made and saved by /api/questionnaire-drive after the guide submits). Safe to run again.
+alter table public.guide_questionnaires add column if not exists drive_file_id text;
+alter table public.guide_questionnaires add column if not exists drive_url text;
+alter table public.guide_questionnaires add column if not exists drive_status text;      -- saved | failed
+alter table public.guide_questionnaires add column if not exists drive_error text;
+alter table public.guide_questionnaires add column if not exists drive_uploaded_at timestamptz;

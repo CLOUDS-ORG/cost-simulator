@@ -76,7 +76,7 @@ function SignaturePad({ value, onChange }) {
   );
 }
 
-export default function QuestionnaireForm({ booking, existing, guideName, onClose, onSaved }) {
+export default function QuestionnaireForm({ booking, existing, guideName, asGuide, onClose, onSaved }) {
   const [formType, setFormType] = useState(existing?.form_type || formForPackage(booking?.package) || "");
   const [guest, setGuest] = useState(existing?.guest_name ?? (booking?.guest_names?.[0] || ""));
   const [nationality, setNationality] = useState(existing?.nationality || "");
@@ -88,6 +88,7 @@ export default function QuestionnaireForm({ booking, existing, guideName, onClos
   const [signature, setSignature] = useState(existing?.signature || "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [saved, setSaved] = useState(existing ? { id: existing.id } : null); // row already stored (so a retry does not add a duplicate)
 
   const form = FORMS[formType];
   const date = existing?.tour_date || booking?.activity_date;
@@ -104,7 +105,8 @@ export default function QuestionnaireForm({ booking, existing, guideName, onClos
     const clean = Object.fromEntries(items.filter((i) => answers[i]).map((i) => [i, answers[i]]));
     const row = {
       tour_date: date,
-      guide: existing?.guide ?? (booking?.guide || guideName || null),
+      // A guide account files under their own name (the Drive folder per guide); the office uses the booking's guide.
+      guide: existing?.guide ?? (asGuide ? guideName || booking?.guide : booking?.guide || guideName) ?? null,
       package: existing?.package ?? (booking?.package || null),
       form_type: formType,
       guest_name: guest.trim(),
@@ -117,12 +119,13 @@ export default function QuestionnaireForm({ booking, existing, guideName, onClos
       signature: signature || null,
       updated_at: new Date().toISOString(),
     };
-    const q = existing
-      ? supabase.from("guide_questionnaires").update(row).eq("id", existing.id).select("id,booking_id,tour_date,form_type,guest_name,created_at,created_by").single()
-      : supabase.from("guide_questionnaires").insert({ ...row, booking_id: booking?.id || null }).select("id,booking_id,tour_date,form_type,guest_name,created_at,created_by").single();
+    const cols = "id,booking_id,tour_date,form_type,guest_name,guide,created_at,created_by,drive_status,drive_url";
+    const q = saved
+      ? supabase.from("guide_questionnaires").update(row).eq("id", saved.id).select(cols).single()
+      : supabase.from("guide_questionnaires").insert({ ...row, booking_id: booking?.id || null }).select(cols).single();
     const { data, error: err } = await q;
-    setBusy(false);
     if (err) {
+      setBusy(false);
       setError(
         /guide_questionnaires/.test(err.message) && /does not exist|schema cache/.test(err.message)
           ? "The questionnaire table is not set up yet. Run supabase/guide-questionnaires.sql in Supabase first."
@@ -130,7 +133,35 @@ export default function QuestionnaireForm({ booking, existing, guideName, onClos
       );
       return;
     }
-    onSaved?.(data);
+    setSaved(data);
+    await toDrive(data);
+  }
+
+  // Makes the PDF and files it in Google Drive (folder per month and per guide). The questionnaire itself is already saved.
+  async function toDrive(row) {
+    setBusy(true);
+    setError("");
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      const res = await fetch("/api/questionnaire-drive", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${sess?.session?.access_token || ""}` },
+        body: JSON.stringify({ id: row.id }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok || !out.ok) {
+        setBusy(false);
+        setSaved({ ...row, drive_status: "failed" });
+        setError(`Saved, but not yet in Google Drive: ${out.error || res.statusText}. Tap "Retry Drive upload".`);
+        return;
+      }
+      setBusy(false);
+      onSaved?.({ ...row, drive_status: "saved", drive_url: out.drive_url });
+    } catch (e) {
+      setBusy(false);
+      setSaved({ ...row, drive_status: "failed" });
+      setError(`Saved, but not yet in Google Drive: ${e.message}. Tap "Retry Drive upload".`);
+    }
   }
 
   const input = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900";
@@ -226,9 +257,14 @@ export default function QuestionnaireForm({ booking, existing, guideName, onClos
 
         <div className="mt-4 flex items-center justify-between gap-3">
           <span className="text-xs text-slate-500">{form ? `${answered} of ${items.length} items rated` : ""}</span>
-          <button type="button" disabled={busy || !form} onClick={save} className="rounded-lg bg-teal-700 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50">
-            {busy ? "Saving…" : existing ? "Save changes" : "Submit questionnaire"}
-          </button>
+          <span className="flex gap-2">
+            {saved && saved.drive_status === "failed" && (
+              <button type="button" disabled={busy} onClick={() => toDrive(saved)} className="rounded-lg border border-teal-700 px-4 py-2 text-sm font-semibold text-teal-800 disabled:opacity-50">Retry Drive upload</button>
+            )}
+            <button type="button" disabled={busy || !form} onClick={save} className="rounded-lg bg-teal-700 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50">
+              {busy ? "Saving…" : saved ? "Save changes" : "Submit questionnaire"}
+            </button>
+          </span>
         </div>
         <p className="mt-2 text-center text-xs italic text-slate-400">~Peace of Nature from Bali~</p>
       </div>

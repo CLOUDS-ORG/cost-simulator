@@ -137,7 +137,7 @@ export default function GuidesPage() {
       // Guest questionnaires (table may not exist yet: then the list simply stays empty).
       const q = await supabase
         .from("guide_questionnaires")
-        .select("id,booking_id,tour_date,form_type,guest_name,guide,created_at,created_by")
+        .select("id,booking_id,tour_date,form_type,guest_name,guide,created_at,created_by,drive_status,drive_url")
         .gte("tour_date", first)
         .lte("tour_date", last)
         .order("tour_date", { ascending: false });
@@ -654,7 +654,7 @@ export default function GuidesPage() {
                         <span className="flex items-center gap-1">
                           {done.map((x) => (
                             <button key={x.id} type="button" onClick={() => openQuestionnaire(b, x)} className="rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-800">
-                              ✓ {FORMS[x.form_type]?.label || "Questionnaire"} · {x.guest_name || "guest"}
+                              ✓ {FORMS[x.form_type]?.label || "Questionnaire"} · {x.guest_name || "guest"}{x.drive_status === "saved" ? " · ☁ Drive" : x.drive_status === "failed" ? " · ⚠ not in Drive" : ""}
                             </button>
                           ))}
                           <button
@@ -682,7 +682,8 @@ export default function GuidesPage() {
             <ul className="space-y-1 text-sm text-slate-800">
               {questionnaires.slice(0, 30).map((x) => (
                 <li key={x.id} className="flex flex-wrap items-center gap-2">
-                  <span><span className="font-semibold">{longDate(x.tour_date)}</span> · {x.guest_name || "-"} · {FORMS[x.form_type]?.label || x.form_type} · {x.guide || "-"}</span>
+                  <span><span className="font-semibold">{longDate(x.tour_date)}</span> · {x.guest_name || "-"} · {FORMS[x.form_type]?.label || x.form_type} · {x.guide || "-"}{x.drive_status === "failed" ? " · ⚠ not in Drive" : ""}</span>
+                  {x.drive_url && <a href={x.drive_url} target="_blank" rel="noreferrer" className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-700">PDF in Drive</a>}
                   <button type="button" onClick={() => openQuestionnaire(bookings.find((b) => b.id === x.booking_id), x)} className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-700">Open</button>
                 </li>
               ))}
@@ -806,7 +807,8 @@ export default function GuidesPage() {
         <QuestionnaireForm
           booking={qForm.booking}
           existing={qForm.existing}
-          guideName={auth.profile?.name}
+          guideName={viewAs || auth.profile?.name}
+          asGuide={asGuide}
           onClose={() => setQForm(null)}
           onSaved={(row) => {
             setQuestionnaires((list) => [row, ...list.filter((x) => x.id !== row.id)]);
