@@ -6,6 +6,8 @@ import { baliDate, dropInclusions, longDate } from "../bookings/lib";
 import { canOpen, GUIDE_ROLE } from "../bookings/sections";
 import ThemeToggle from "../bookings/ThemeToggle";
 import AppMenu from "../bookings/AppMenu";
+import QuestionnaireForm from "./QuestionnaireForm";
+import { FORMS } from "./questionnaires";
 
 // Guide schedule: the "GUIDE" block of the Schedule sheet (guides down, days across), plus a check
 // of which bookings have no guide or a guide who is off.
@@ -82,6 +84,8 @@ export default function GuidesPage() {
   const [newDept, setNewDept] = useState("Guide");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [questionnaires, setQuestionnaires] = useState([]); // saved guest questionnaires this month (light columns)
+  const [qForm, setQForm] = useState(null); // { booking, existing } while the questionnaire form is open
 
   const [viewAs, setViewAs] = useState(""); // GOD only: look at the page the way this guide sees it
   const canEdit = auth.profile ? canOpen(auth.profile, "guides_edit") && !viewAs : false;
@@ -130,6 +134,14 @@ export default function GuidesPage() {
         .order("activity_date");
       if (b.error) setBookingsOk(false);
       else { setBookingsOk(true); setBookings(b.data || []); }
+      // Guest questionnaires (table may not exist yet: then the list simply stays empty).
+      const q = await supabase
+        .from("guide_questionnaires")
+        .select("id,booking_id,tour_date,form_type,guest_name,guide,created_at,created_by")
+        .gte("tour_date", first)
+        .lte("tour_date", last)
+        .order("tour_date", { ascending: false });
+      setQuestionnaires(q.error ? [] : q.data || []);
     })();
   }, [auth.state, days]);
 
@@ -165,6 +177,12 @@ export default function GuidesPage() {
   }, [live, matchGuide]);
 
   const codeOf = (g, iso) => roster[`${g}|${iso}`] || "";
+
+  async function openQuestionnaire(booking, row) {
+    const { data, error: e } = await supabase.from("guide_questionnaires").select("*").eq("id", row.id).single();
+    if (e) return setError(`Could not open the questionnaire: ${e.message}`);
+    setQForm({ booking: booking || bookings.find((x) => x.id === row.booking_id) || null, existing: data });
+  }
 
   async function setCode(g, iso, code) {
     const key = `${g}|${iso}`;
@@ -625,12 +643,50 @@ export default function GuidesPage() {
             ) : (
               <ul className="space-y-1 text-sm text-slate-800">
                 {liveShown.map((b) => (
-                  <li key={b.id}>
-                    <span className="font-semibold">{longDate(b.activity_date)}</span> · {b.guest_names[0] || "-"} · {b.pax} pax · {b.package}
+                  <li key={b.id} className="flex flex-wrap items-center gap-2">
+                    <span>
+                      <span className="font-semibold">{longDate(b.activity_date)}</span> · {b.guest_names[0] || "-"} · {b.pax} pax · {b.package}
+                    </span>
+                    {(() => {
+                      const done = questionnaires.filter((x) => x.booking_id === b.id);
+                      const started = b.activity_date <= today; // the tour day has come: the guide can fill it in
+                      return (
+                        <span className="flex items-center gap-1">
+                          {done.map((x) => (
+                            <button key={x.id} type="button" onClick={() => openQuestionnaire(b, x)} className="rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-800">
+                              ✓ {FORMS[x.form_type]?.label || "Questionnaire"} · {x.guest_name || "guest"}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            disabled={!started}
+                            onClick={() => setQForm({ booking: b, existing: null })}
+                            title={started ? "Fill in the guest questionnaire for this tour" : "Available on the tour day"}
+                            className="rounded-lg bg-teal-700 px-3 py-1 text-xs font-semibold text-white disabled:bg-slate-300"
+                          >
+                            {done.length ? "+ Another questionnaire" : "Questionnaire"}
+                          </button>
+                        </span>
+                      );
+                    })()}
                   </li>
                 ))}
               </ul>
             )}
+          </section>
+        )}
+
+        {!asGuide && questionnaires.length > 0 && (
+          <section className="rounded-xl border border-slate-200 bg-white p-4">
+            <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-slate-500">Guest questionnaires in {monthName} ({questionnaires.length})</h2>
+            <ul className="space-y-1 text-sm text-slate-800">
+              {questionnaires.slice(0, 30).map((x) => (
+                <li key={x.id} className="flex flex-wrap items-center gap-2">
+                  <span><span className="font-semibold">{longDate(x.tour_date)}</span> · {x.guest_name || "-"} · {FORMS[x.form_type]?.label || x.form_type} · {x.guide || "-"}</span>
+                  <button type="button" onClick={() => openQuestionnaire(bookings.find((b) => b.id === x.booking_id), x)} className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-700">Open</button>
+                </li>
+              ))}
+            </ul>
           </section>
         )}
 
@@ -746,6 +802,18 @@ export default function GuidesPage() {
           </div>
         )}
       </div>
+      {qForm && (
+        <QuestionnaireForm
+          booking={qForm.booking}
+          existing={qForm.existing}
+          guideName={auth.profile?.name}
+          onClose={() => setQForm(null)}
+          onSaved={(row) => {
+            setQuestionnaires((list) => [row, ...list.filter((x) => x.id !== row.id)]);
+            setQForm(null);
+          }}
+        />
+      )}
     </Shell>
   );
 }

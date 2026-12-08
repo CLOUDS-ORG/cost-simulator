@@ -591,6 +591,45 @@ function coreInclusionLabels(selectedItems) {
 const DEFAULT_AI_PROMPT =
   "You are an expert, warm, and high-converting Bali & Nusa Penida tour coordinator. Create a clear, engaging tour proposal for WhatsApp.";
 
+// Typeable guest counter: lets the user key in a number (e.g. 100) instead of pressing +/- many times.
+function PaxInput({ value, min = 0, onChange, color, label }) {
+  const [draft, setDraft] = useState(null);
+  const shown = draft !== null ? draft : String(value);
+  const commit = (raw) => {
+    const n = parseInt(raw, 10);
+    onChange(Number.isFinite(n) ? Math.max(min, Math.min(9999, n)) : min);
+    setDraft(null);
+  };
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      pattern="[0-9]*"
+      aria-label={label}
+      value={shown}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => {
+        const digits = e.target.value.replace(/\D/g, "").slice(0, 4);
+        setDraft(digits);
+        if (digits !== "") onChange(Math.max(min, parseInt(digits, 10)));
+      }}
+      onBlur={(e) => commit(e.target.value)}
+      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+      style={{
+        width: 46,
+        textAlign: "center",
+        fontWeight: 700,
+        color,
+        background: "transparent",
+        border: "1px solid rgba(128,128,128,0.35)",
+        borderRadius: 6,
+        padding: "3px 2px",
+        fontSize: 13,
+      }}
+    />
+  );
+}
+
 export default function App() {
   const [themeMode, setThemeMode] = useState(() => {
     try {
@@ -2519,7 +2558,7 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
                   <button onClick={() => setAdults((a) => Math.max(1, a - 1))} style={stepBtn(COLORS.deep, "#F4EEDD")}>
                     <Minus size={12} />
                   </button>
-                  <span style={{ minWidth: 18, textAlign: "center", fontWeight: 700, color: THEME.textMain }}>{adults}</span>
+                  <PaxInput value={adults} min={1} onChange={setAdults} color={THEME.textMain} label="Adults" />
                   <button onClick={() => setAdults((a) => a + 1)} style={stepBtn(COLORS.coral, "#F4EEDD")}>
                     <Plus size={12} />
                   </button>
@@ -2530,7 +2569,7 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
                   <button onClick={() => setKids((k) => Math.max(0, k - 1))} style={stepBtn(COLORS.deep, "#F4EEDD")}>
                     <Minus size={12} />
                   </button>
-                  <span style={{ minWidth: 18, textAlign: "center", fontWeight: 700, color: THEME.textMain }}>{kids}</span>
+                  <PaxInput value={kids} min={0} onChange={setKids} color={THEME.textMain} label="Kids" />
                   <button onClick={() => setKids((k) => k + 1)} style={stepBtn(COLORS.coral, "#F4EEDD")}>
                     <Plus size={12} />
                   </button>
@@ -2541,7 +2580,7 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
                   <button onClick={() => setFoc((f) => Math.max(0, f - 1))} style={stepBtn(COLORS.deep, "#F4EEDD")}>
                     <Minus size={12} />
                   </button>
-                  <span style={{ minWidth: 18, textAlign: "center", fontWeight: 700, color: THEME.textMain }}>{foc}</span>
+                  <PaxInput value={foc} min={0} onChange={setFoc} color={THEME.textMain} label="FOC / TL" />
                   <button onClick={() => setFoc((f) => f + 1)} style={stepBtn(COLORS.coral, "#F4EEDD")}>
                     <Plus size={12} />
                   </button>
