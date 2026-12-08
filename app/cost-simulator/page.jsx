@@ -1923,9 +1923,10 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
         minHeight: "100vh",
         fontFamily: "'Inter', sans-serif",
         color: THEME.textMain,
+        overflowX: "hidden",
       }}
     >
-      <div style={{ maxWidth: 960, margin: "0 auto", padding: "16px 16px 120px" }}>
+      <div style={{ maxWidth: 960, margin: "0 auto", padding: "16px 16px 120px", boxSizing: "border-box", width: "100%" }}>
         {/* Header Bar */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -2120,7 +2121,7 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
         {currentPage === "simulator" && (
           <div>
             {/* Multi-Tab Workspace Switcher Bar */}
-            <div style={{ display: "flex", gap: 6, marginBottom: 12, overflowX: "auto", paddingBottom: 4, alignItems: "center" }}>
+            <div style={{ display: "flex", gap: 6, marginBottom: 12, flexWrap: "wrap", paddingBottom: 4, alignItems: "center" }}>
               <span style={{ fontSize: 12, fontWeight: 700, color: THEME.textMuted, whiteSpace: "nowrap" }}>
                 Workspaces:
               </span>
@@ -2276,6 +2277,11 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
                   }}
                   style={{
                     flex: "1 1 240px",
+                    width: "100%",
+                    minWidth: 0,
+                    maxWidth: "100%",
+                    boxSizing: "border-box",
+                    textOverflow: "ellipsis",
                     padding: "6px 10px",
                     borderRadius: 8,
                     border: `1px solid ${COLORS.line}`,
@@ -2327,7 +2333,7 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
                 marginBottom: 14,
               }}
             >
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(180px, 100%), 1fr))", gap: 10 }}>
                 <div>
                   <label style={{ display: "block", fontSize: 11.5, fontWeight: 700, color: THEME.textMuted, marginBottom: 3 }}>
                     Person in Charge (PIC)
@@ -2383,6 +2389,12 @@ Write an enticing, structured, high-converting WhatsApp proposal using appropria
                     value={currentQuote.activityDate || ""}
                     onChange={(e) => updateCurrentQuote({ activityDate: e.target.value })}
                     style={{
+                      display: "block",
+                      minWidth: 0,
+                      maxWidth: "100%",
+                      WebkitAppearance: "none",
+                      appearance: "none",
+                      minHeight: 32,
                       width: "100%",
                       padding: "6px 10px",
                       borderRadius: 8,
