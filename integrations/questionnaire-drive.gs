@@ -1,6 +1,6 @@
 // Alam Bali Santhi - saves guest questionnaires as PDF in Google Drive.
 // Paste this whole file into a new Apps Script project (script.google.com), then:
-//   1. Project Settings > Script properties > add  TOKEN = (a long random password you make up)
+//   1. Run the function "setup" once (it makes the TOKEN password in Project Settings > Script properties and asks for Drive permission)
 //   2. Deploy > New deployment > type "Web app" > Execute as: Me > Who has access: Anyone > Deploy > Authorize.
 //   3. Put the web app URL in QUESTIONNAIRE_DRIVE_URL and the same password in QUESTIONNAIRE_DRIVE_TOKEN (Coolify environment).
 // Result in Drive:  Alam Bali Santhi - Guest Questionnaires / 2026-12 / <Guide name> / <date - guest - package>.pdf
@@ -52,8 +52,8 @@ function doPost(e) {
         rows.push(row);
       });
       const t = body.appendTable(rows);
-      t.setFontSize(10);
-      for (let c = 1; c <= 3; c++) for (let r = 0; r < rows.length; r++) t.getCell(r, c).setPaddingTop(2).setPaddingBottom(2).getChild(0).asParagraph().setAlignment(DocumentApp.HorizontalAlignment.CENTER);
+      t.editAsText().setFontSize(10);
+      for (let c = 1; c <= 3; c++) for (let r = 0; r < rows.length; r++) t.getCell(r, c).getChild(0).asParagraph().setAlignment(DocumentApp.HorizontalAlignment.CENTER);
       t.getRow(0).editAsText().setBold(true);
       t.setColumnWidth(0, 270);
       for (let c = 1; c <= 3; c++) t.setColumnWidth(c, 60);
@@ -91,4 +91,26 @@ function child(parent, name) {
 }
 function out(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// Run once: makes a random password (Script property TOKEN) if there is none yet.
+function setup() {
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty("TOKEN")) props.setProperty("TOKEN", Utilities.getUuid() + Utilities.getUuid().replace(/-/g, ""));
+  rootFolder();
+}
+
+// Test: makes a sample PDF in Drive under  <root> / 2026-12 / TEST  and writes the result in the execution log.
+function testRun() {
+  const sample = {
+    token: PropertiesService.getScriptProperties().getProperty("TOKEN"),
+    month: "2026-12", guide: "TEST", fileName: "TEST - sample questionnaire.pdf",
+    title: "EXOTIC OF NUSA PENIDA PACKAGE QUESTIONNAIRE", date: "2026-12-08", guest: "Test Guest", nationality: "-", address: "-", email: "-", package: "Exotic",
+    sections: [
+      { heading: "", items: [{ item: "Pick-up service", rating: "very_good" }, { item: "Boat transfer safety", rating: "good" }] },
+      { heading: "A. SNORKELING TOUR", items: [{ item: "Cleanliness of snorkeling equipment", rating: "poor" }] },
+    ],
+    recommendQuestion: "Would you recommend Alam Bali Santhi to your friend and crew?", recommend: true, comment: "Test only", signature: "",
+  };
+  Logger.log(doPost({ postData: { contents: JSON.stringify(sample) } }).getContent());
 }
